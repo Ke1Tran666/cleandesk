@@ -1,0 +1,598 @@
+import { create } from "zustand";
+import {
+  cancelOperation,
+  getAuditLogs,
+  getConfig,
+  getDiskHealth,
+  getDisks,
+  getPlatformInfo,
+  startClean,
+  startDuplicateScan,
+  startScan,
+  startStorageAnalysis,
+  updateConfig,
+} from "@/lib/tauri";
+import type {
+  AppConfig,
+  AuditEntry,
+  CleanReport,
+  DeleteMode,
+  DiskHealthReport,
+  DiskInfo,
+  DuplicateScanSummary,
+  PlatformInfo,
+  ProgressEvent,
+  ScanItem,
+  ScanScope,
+  ScanSummary,
+  StorageAnalysisSummary,
+} from "@/types/cleaner";
+
+export type NavTab =
+  | "dashboard"
+  | "full_scan"
+  | "smart"
+  | "dev_ai"
+  | "duplicates"
+  | "analyzer"
+  | "health"
+  | "roadmap"
+  | "settings";
+
+const SMART_CATEGORY_SET = new Set(["system_temp", "app_cache", "chat_media"]);
+
+interface CleanerState {
+  activeTab: NavTab;
+  platform: PlatformInfo | null;
+  disks: DiskInfo[];
+  config: AppConfig;
+  auditLogs: AuditEntry[];
+  scanSummary: ScanSummary | null;
+  scannedScopes: Set<ScanScope>;
+  lastScanScope: ScanScope | null;
+  selectedIds: Set<string>;
+  dupRoots: string[];
+  dupMinSizeBytes: number;
+  dupSummary: DuplicateScanSummary | null;
+  dupSelectedPaths: Set<string>;
+  analyzerRoot: string;
+  analyzerLargeMinBytes: number;
+  analyzerSummary: StorageAnalysisSummary | null;
+  diskHealth: DiskHealthReport | null;
+  isLoadingHealth: boolean;
+  isScanning: boolean;
+  isCleaning: boolean;
+  progress: ProgressEvent | null;
+  lastReport: CleanReport | null;
+  error: string | null;
+
+  setActiveTab: (tab: NavTab) => void;
+  bootstrap: () => Promise<void>;
+  refreshSystem: () => Promise<void>;
+  saveAppConfig: (next: AppConfig) => Promise<void>;
+  addWhitelistPath: (path: string) => Promise<void>;
+  runScanScope: (scope: ScanScope) => Promise<void>;
+  runCleanSelected: (mode: DeleteMode, dryRun: boolean) => Promise<CleanReport | null>;
+  addDupRoot: (path: string) => void;
+  removeDupRoot: (path: string) => void;
+  setDupMinSizeBytes: (bytes: number) => void;
+  runDuplicateScanAction: () => Promise<void>;
+  toggleDupSelect: (groupHash: string, path: string) => boolean;
+  autoSelectDuplicates: () => void;
+  clearDupSelection: () => void;
+  runCleanDuplicates: (mode: DeleteMode, dryRun: boolean) => Promise<CleanReport | null>;
+  setAnalyzerRoot: (path: string) => void;
+  setAnalyzerLargeMinBytes: (bytes: number) => void;
+  runStorageAnalysisAction: (overrideRoot?: string, overrideMinBytes?: number) => Promise<void>;
+  runCleanCustomItems: (
+    items: ScanItem[],
+    mode: DeleteMode,
+    dryRun: boolean
+  ) => Promise<CleanReport | null>;
+  loadDiskHealth: () => Promise<void>;
+  cancelActiveTask: () => Promise<void>;
+  toggleSelect: (id: string) => void;
+  selectSafeOnly: (items: ScanItem[]) => void;
+  selectAllVisible: (items: ScanItem[]) => void;
+  clearSelection: () => void;
+  dismissReport: () => void;
+}
+
+const fallbackConfig: AppConfig = {
+  language: "vi",
+  theme: "dark",
+  projectRoots: [],
+  whitelistPaths: [],
+  staleArtifactDays: 14,
+  maxProjectScanDepth: 5,
+  checkUpdatesOnStart: true,
+};
+
+export const useCleanerStore = create<CleanerState>((set, get) => ({
+  activeTab: "dashboard",
+  platform: null,
+  disks: [],
+  config: fallbackConfig,
+  auditLogs: [],
+  scanSummary: null,
+  scannedScopes: new Set(),
+  lastScanScope: null,
+  selectedIds: new Set(),
+  dupRoots: [],
+  dupMinSizeBytes: 100 * 1024,
+  dupSummary: null,
+  dupSelectedPaths: new Set(),
+  analyzerRoot: "",
+  analyzerLargeMinBytes: 50 * 1024 * 1024,
+  analyzerSummary: null,
+  diskHealth: null,
+  isLoadingHealth: false,
+  isScanning: false,
+  isCleaning: false,
+  progress: null,
+  lastReport: null,
+  error: null,
+
+  setActiveTab: (tab) => set({ activeTab: tab }),
+
+  bootstrap: async () => {
+    try {
+      const [platform, disks, cfg, auditLogs] = await Promise.all([
+        getPlatformInfo(),
+        getDisks(),
+        getConfig(),
+        getAuditLogs(15),
+      ]);
+      set({
+        platform,
+        disks,
+        config: {
+          ...fallbackConfig,
+          ...cfg,
+          language: cfg.language === "en" ? "en" : "vi",
+          theme: cfg.theme === "light" ? "light" : "dark",
+        },
+        auditLogs,
+        error: null,
+      });
+    } catch (e) {
+      set({ error: String(e) });
+    }
+  },
+
+  refreshSystem: async () => {
+    try {
+      const [disks, auditLogs] = await Promise.all([getDisks(), getAuditLogs(15)]);
+      set({ disks, auditLogs });
+    } catch {
+      // ignore transient refresh error
+    }
+  },
+
+  saveAppConfig: async (next) => {
+    await updateConfig(next);
+    set({ config: next });
+  },
+
+  addWhitelistPath: async (path) => {
+    const { config, scanSummary, selectedIds } = get();
+    if (config.whitelistPaths.includes(path)) return;
+    const nextConfig: AppConfig = {
+      ...config,
+      whitelistPaths: [...config.whitelistPaths, path],
+    };
+    await updateConfig(nextConfig);
+    const nextSelected = new Set(selectedIds);
+    const nextSummary = scanSummary
+      ? {
+          ...scanSummary,
+          items: scanSummary.items.filter((item) => {
+            if (item.path === path) {
+              nextSelected.delete(item.id);
+              return false;
+            }
+            return true;
+          }),
+        }
+      : null;
+    set({ config: nextConfig, scanSummary: nextSummary, selectedIds: nextSelected });
+  },
+
+  runScanScope: async (scope) => {
+    set({
+      isScanning: true,
+      progress: {
+        phase: "scanning",
+        currentRule: "",
+        currentPath: "",
+        scannedItems: 0,
+        foundBytes: 0,
+        percent: 5,
+      },
+      lastReport: null,
+      error: null,
+      lastScanScope: scope,
+    });
+
+    try {
+      const incoming = await startScan(scope, (ev) => set({ progress: ev }));
+      const prevSummary = get().scanSummary;
+      const prevSelected = get().selectedIds;
+      const prevScopes = new Set(get().scannedScopes);
+
+      let mergedItems: ScanItem[];
+      let nextSelected: Set<string>;
+
+      if (scope === "all" || !prevSummary) {
+        mergedItems = incoming.items;
+        nextSelected = new Set(
+          mergedItems.filter((item) => item.defaultSelected).map((item) => item.id)
+        );
+        if (scope === "all") {
+          prevScopes.add("all");
+          prevScopes.add("smart");
+          prevScopes.add("dev_ai");
+        } else {
+          prevScopes.add(scope);
+        }
+      } else {
+        // Keep items belonging to the other scope, replace only the rescanned scope
+        const keepItem = (item: ScanItem) =>
+          scope === "smart"
+            ? !SMART_CATEGORY_SET.has(item.category)
+            : SMART_CATEGORY_SET.has(item.category);
+
+        const keptItems = prevSummary.items.filter(keepItem);
+        mergedItems = [...keptItems, ...incoming.items].sort(
+          (a, b) => b.sizeBytes - a.sizeBytes
+        );
+
+        nextSelected = new Set<string>();
+        for (const item of keptItems) {
+          if (prevSelected.has(item.id)) nextSelected.add(item.id);
+        }
+        for (const item of incoming.items) {
+          if (item.defaultSelected) nextSelected.add(item.id);
+        }
+        prevScopes.add(scope);
+        if (prevScopes.has("smart") && prevScopes.has("dev_ai")) {
+          prevScopes.add("all");
+        }
+      }
+
+      const mergedSummary: ScanSummary = {
+        ...incoming,
+        items: mergedItems,
+        totalSizeBytes: mergedItems.reduce((sum, i) => sum + i.sizeBytes, 0),
+        totalFiles: mergedItems.reduce((sum, i) => sum + i.fileCount, 0),
+      };
+
+      set({
+        scanSummary: mergedSummary,
+        scannedScopes: prevScopes,
+        selectedIds: nextSelected,
+        isScanning: false,
+        progress: null,
+      });
+    } catch (e) {
+      set({ isScanning: false, progress: null, error: String(e) });
+    }
+  },
+
+  runCleanSelected: async (mode, dryRun) => {
+    const { scanSummary, selectedIds } = get();
+    if (!scanSummary) return null;
+
+    const chosen = scanSummary.items.filter((i) => selectedIds.has(i.id));
+    if (chosen.length === 0) return null;
+
+    const targets = chosen.map((item) => ({
+      path: item.path,
+      sizeBytes: item.sizeBytes,
+      ruleId: item.ruleId,
+      name: item.name,
+      contentsOnly: item.contentsOnly,
+    }));
+
+    set({ isCleaning: true, error: null });
+    try {
+      const report = await startClean(targets, mode, dryRun, (ev) => set({ progress: ev }));
+      if (!dryRun) {
+        const cleanedPaths = new Set(
+          report.outcomes.filter((o) => o.success).map((o) => o.path)
+        );
+        const remaining = scanSummary.items.filter((i) => !cleanedPaths.has(i.path));
+        const nextSelected = new Set(
+          Array.from(selectedIds).filter((id) => remaining.some((r) => r.id === id))
+        );
+        set({
+          scanSummary: {
+            ...scanSummary,
+            items: remaining,
+            totalSizeBytes: remaining.reduce((acc, i) => acc + i.sizeBytes, 0),
+          },
+          selectedIds: nextSelected,
+          lastReport: report,
+        });
+        await get().refreshSystem();
+      }
+      set({ isCleaning: false, progress: null });
+      return report;
+    } catch (e) {
+      set({ isCleaning: false, progress: null, error: String(e) });
+      return null;
+    }
+  },
+
+  cancelActiveTask: async () => {
+    await cancelOperation();
+  },
+
+  addDupRoot: (path) => {
+    const { dupRoots } = get();
+    if (!path || dupRoots.includes(path)) return;
+    set({ dupRoots: [...dupRoots, path] });
+  },
+
+  removeDupRoot: (path) => {
+    set({ dupRoots: get().dupRoots.filter((p) => p !== path) });
+  },
+
+  setDupMinSizeBytes: (bytes) => set({ dupMinSizeBytes: Math.max(1, bytes) }),
+
+  runDuplicateScanAction: async () => {
+    const { dupRoots, dupMinSizeBytes } = get();
+    if (dupRoots.length === 0) return;
+
+    set({
+      isScanning: true,
+      progress: {
+        phase: "dup_stage_1",
+        currentRule: "",
+        currentPath: "",
+        scannedItems: 0,
+        foundBytes: 0,
+        percent: 5,
+      },
+      lastReport: null,
+      error: null,
+    });
+
+    try {
+      const summary = await startDuplicateScan(dupRoots, dupMinSizeBytes, (ev) =>
+        set({ progress: ev })
+      );
+      set({
+        dupSummary: summary,
+        dupSelectedPaths: new Set(),
+        isScanning: false,
+        progress: null,
+      });
+    } catch (e) {
+      set({ isScanning: false, progress: null, error: String(e) });
+    }
+  },
+
+  toggleDupSelect: (groupHash, path) => {
+    const { dupSummary, dupSelectedPaths } = get();
+    if (!dupSummary) return false;
+
+    const next = new Set(dupSelectedPaths);
+    if (next.has(path)) {
+      next.delete(path);
+      set({ dupSelectedPaths: next });
+      return true;
+    }
+
+    // Safety invariant: always keep at least 1 unselected copy in every group
+    const group = dupSummary.groups.find((g) => g.hash === groupHash);
+    if (!group) return false;
+
+    const unselectedCount = group.files.filter((f) => !next.has(f.path)).length;
+    if (unselectedCount <= 1) {
+      return false;
+    }
+
+    next.add(path);
+    set({ dupSelectedPaths: next });
+    return true;
+  },
+
+  autoSelectDuplicates: () => {
+    const { dupSummary } = get();
+    if (!dupSummary) return;
+    const next = new Set<string>();
+    for (const group of dupSummary.groups) {
+      for (const file of group.files) {
+        if (!file.isRecommendedKeep) {
+          next.add(file.path);
+        }
+      }
+    }
+    set({ dupSelectedPaths: next });
+  },
+
+  clearDupSelection: () => set({ dupSelectedPaths: new Set() }),
+
+  runCleanDuplicates: async (mode, dryRun) => {
+    const { dupSummary, dupSelectedPaths } = get();
+    if (!dupSummary || dupSelectedPaths.size === 0) return null;
+
+    const targets = dupSummary.groups.flatMap((g) =>
+      g.files
+        .filter((f) => dupSelectedPaths.has(f.path))
+        .map((f) => ({
+          path: f.path,
+          sizeBytes: f.sizeBytes,
+          ruleId: "duplicate_file",
+          name: f.fileName,
+          contentsOnly: false,
+        }))
+    );
+    if (targets.length === 0) return null;
+
+    set({ isCleaning: true, error: null });
+    try {
+      const report = await startClean(targets, mode, dryRun, (ev) => set({ progress: ev }));
+      if (!dryRun) {
+        const cleaned = new Set(report.outcomes.filter((o) => o.success).map((o) => o.path));
+        const nextGroups = dupSummary.groups
+          .map((g) => {
+            const remainingFiles = g.files.filter((f) => !cleaned.has(f.path));
+            const dupCount = Math.max(0, remainingFiles.length - 1);
+            return {
+              ...g,
+              files: remainingFiles,
+              wastedBytes: g.sizeBytes * dupCount,
+            };
+          })
+          .filter((g) => g.files.length >= 2);
+
+        const nextSelected = new Set(
+          Array.from(dupSelectedPaths).filter((p) => !cleaned.has(p))
+        );
+
+        set({
+          dupSummary: {
+            ...dupSummary,
+            groups: nextGroups,
+            totalDuplicateFiles: nextGroups.reduce(
+              (sum, g) => sum + Math.max(0, g.files.length - 1),
+              0
+            ),
+            totalWastedBytes: nextGroups.reduce((sum, g) => sum + g.wastedBytes, 0),
+          },
+          dupSelectedPaths: nextSelected,
+          lastReport: report,
+        });
+        await get().refreshSystem();
+      }
+      set({ isCleaning: false, progress: null });
+      return report;
+    } catch (e) {
+      set({ isCleaning: false, progress: null, error: String(e) });
+      return null;
+    }
+  },
+
+  setAnalyzerRoot: (path) => set({ analyzerRoot: path }),
+
+  setAnalyzerLargeMinBytes: (bytes) => set({ analyzerLargeMinBytes: Math.max(0, bytes) }),
+
+  runStorageAnalysisAction: async (overrideRoot, overrideMinBytes) => {
+    const targetRoot = overrideRoot ?? get().analyzerRoot;
+    if (!targetRoot) return;
+    const minBytes =
+      overrideMinBytes !== undefined ? Math.max(0, overrideMinBytes) : get().analyzerLargeMinBytes;
+    if (overrideRoot || overrideMinBytes !== undefined) {
+      set({
+        analyzerRoot: targetRoot,
+        analyzerLargeMinBytes: minBytes,
+      });
+    }
+
+    set({
+      isScanning: true,
+      progress: {
+        phase: "analyzing",
+        currentRule: targetRoot,
+        currentPath: targetRoot,
+        scannedItems: 0,
+        foundBytes: 0,
+        percent: 10,
+      },
+      lastReport: null,
+      error: null,
+    });
+
+    try {
+      const summary = await startStorageAnalysis(targetRoot, minBytes, 90, (ev) =>
+        set({ progress: ev })
+      );
+      set({
+        analyzerSummary: summary,
+        isScanning: false,
+        progress: null,
+      });
+    } catch (e) {
+      set({ isScanning: false, progress: null, error: String(e) });
+    }
+  },
+
+  runCleanCustomItems: async (items, mode, dryRun) => {
+    if (items.length === 0) return null;
+    const targets = items.map((item) => ({
+      path: item.path,
+      sizeBytes: item.sizeBytes,
+      ruleId: item.ruleId,
+      name: item.name,
+      contentsOnly: item.contentsOnly,
+    }));
+
+    set({ isCleaning: true, error: null });
+    try {
+      const report = await startClean(targets, mode, dryRun, (ev) => set({ progress: ev }));
+      if (!dryRun) {
+        const cleaned = new Set(report.outcomes.filter((o) => o.success).map((o) => o.path));
+        const prev = get().analyzerSummary;
+        if (prev && cleaned.size > 0) {
+          set({
+            analyzerSummary: {
+              ...prev,
+              largeFiles: prev.largeFiles.filter((f) => !cleaned.has(f.path)),
+              staleLargeFiles: prev.staleLargeFiles.filter((f) => !cleaned.has(f.path)),
+            },
+            lastReport: report,
+          });
+        } else {
+          set({ lastReport: report });
+        }
+        await get().refreshSystem();
+      }
+      set({ isCleaning: false, progress: null });
+      return report;
+    } catch (e) {
+      set({ isCleaning: false, progress: null, error: String(e) });
+      return null;
+    }
+  },
+
+  loadDiskHealth: async () => {
+    set({ isLoadingHealth: true, error: null });
+    try {
+      const report = await getDiskHealth();
+      set({
+        diskHealth: report,
+        disks: report.volumes,
+        isLoadingHealth: false,
+      });
+    } catch (e) {
+      set({ isLoadingHealth: false, error: String(e) });
+    }
+  },
+
+  toggleSelect: (id) => {
+    const next = new Set(get().selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    set({ selectedIds: next });
+  },
+
+  selectSafeOnly: (items) => {
+    const next = new Set(get().selectedIds);
+    for (const item of items) {
+      if (item.risk === "safe") next.add(item.id);
+      else next.delete(item.id);
+    }
+    set({ selectedIds: next });
+  },
+
+  selectAllVisible: (items) => {
+    const next = new Set(get().selectedIds);
+    for (const item of items) next.add(item.id);
+    set({ selectedIds: next });
+  },
+
+  clearSelection: () => set({ selectedIds: new Set() }),
+  dismissReport: () => set({ lastReport: null }),
+}));

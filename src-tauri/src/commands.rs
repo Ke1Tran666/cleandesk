@@ -1,0 +1,171 @@
+use crate::permissions::{build_platform_info, open_fda_settings, spawn_elevated_self};
+use crate::AppState;
+use cleaner_core::{
+    clean_targets, collect_disk_health, list_disks, load_config, read_audit_logs,
+    run_disk_maintenance, run_duplicate_scan, run_scan, run_storage_analysis, save_config,
+    AppConfig, AuditEntry, CleanReport, CleanTargetRequest, DeleteMode, DiskHealthReport, DiskInfo,
+    DiskMaintenanceAction, DiskMaintenanceResult, DuplicateScanSummary, MaintenanceLogEvent,
+    PlatformInfo, ProgressEvent, ScanScope, ScanSummary, StorageAnalysisSummary,
+};
+use std::sync::atomic::Ordering;
+use tauri::ipc::Channel;
+use tauri::State;
+
+#[tauri::command]
+pub fn get_platform_info() -> PlatformInfo {
+    build_platform_info()
+}
+
+#[tauri::command]
+pub fn get_disks() -> Vec<DiskInfo> {
+    list_disks()
+}
+
+#[tauri::command]
+pub async fn get_disk_health() -> Result<DiskHealthReport, String> {
+    tokio::task::spawn_blocking(collect_disk_health)
+        .await
+        .map_err(|e| format!("Disk health task panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn run_disk_maintenance_cmd(
+    mount_point: String,
+    action: DiskMaintenanceAction,
+    on_log: Channel<MaintenanceLogEvent>,
+) -> Result<DiskMaintenanceResult, String> {
+    tokio::task::spawn_blocking(move || {
+        run_disk_maintenance(&mount_point, action, move |ev| {
+            let _ = on_log.send(ev);
+        })
+    })
+    .await
+    .map_err(|e| format!("Disk maintenance task panicked: {e}"))?
+}
+
+#[tauri::command]
+pub fn get_config() -> AppConfig {
+    load_config()
+}
+
+#[tauri::command]
+pub fn update_config(config: AppConfig) -> Result<(), String> {
+    save_config(&config)
+}
+
+#[tauri::command]
+pub fn get_audit_logs(limit: Option<usize>) -> Vec<AuditEntry> {
+    read_audit_logs(limit.unwrap_or(20))
+}
+
+#[tauri::command]
+pub async fn start_scan(
+    scope: ScanScope,
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<ScanSummary, String> {
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let config = load_config();
+
+    tokio::task::spawn_blocking(move || {
+        run_scan(scope, &config, &cancel, move |event| {
+            let _ = on_progress.send(event);
+        })
+    })
+    .await
+    .map_err(|e| format!("Scan task panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn start_duplicate_scan(
+    roots: Vec<String>,
+    min_size_bytes: u64,
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<DuplicateScanSummary, String> {
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let config = load_config();
+
+    tokio::task::spawn_blocking(move || {
+        run_duplicate_scan(&roots, min_size_bytes, &config, &cancel, move |event| {
+            let _ = on_progress.send(event);
+        })
+    })
+    .await
+    .map_err(|e| format!("Duplicate scan task panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn start_storage_analysis(
+    root_path: String,
+    large_file_min_bytes: u64,
+    stale_days: u64,
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<StorageAnalysisSummary, String> {
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+
+    tokio::task::spawn_blocking(move || {
+        run_storage_analysis(
+            &root_path,
+            large_file_min_bytes,
+            stale_days,
+            &cancel,
+            move |event| {
+                let _ = on_progress.send(event);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Storage analysis task panicked: {e}"))?
+}
+
+#[tauri::command]
+pub async fn start_clean(
+    targets: Vec<CleanTargetRequest>,
+    mode: DeleteMode,
+    dry_run: bool,
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<CleanReport, String> {
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let config = load_config();
+
+    tokio::task::spawn_blocking(move || {
+        clean_targets(
+            &targets,
+            mode,
+            dry_run,
+            &config.whitelist_paths,
+            &cancel,
+            move |event| {
+                let _ = on_progress.send(event);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Clean task panicked: {e}"))
+}
+
+#[tauri::command]
+pub fn cancel_operation(state: State<'_, AppState>) {
+    state.cancel_flag.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn open_macos_fda_settings() -> Result<(), String> {
+    open_fda_settings()
+}
+
+#[tauri::command]
+pub fn relaunch_as_admin(app: tauri::AppHandle) -> Result<bool, String> {
+    let launched = spawn_elevated_self()?;
+    if launched {
+        app.exit(0);
+    }
+    Ok(launched)
+}

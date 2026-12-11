@@ -1,0 +1,50 @@
+# Lộ Trình Phát Triển CleanDesk (Roadmap)
+
+Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tính năng tiếp theo của **CleanDesk** (Tauri v2 + Rust + React/TypeScript, giấy phép **GPL-3.0-only**).
+
+---
+
+## Đã hoàn thành — `v0.1.0` (Phiên bản hiện tại)
+
+- [x] **Lõi an toàn dữ liệu (`cleaner-core`):** Xóa mặc định vào Thùng rác (Recycle Bin / Trash), chế độ xem trước Dry-run, chặn cứng đường dẫn hệ thống (`.git`, `.ssh`, `.gnupg`, `$HOME`, Windows/macOS/Linux system roots), không đi xuyên symlink/NTFS junction, bảo vệ Whitelist hai chiều và ghi Audit Log cục bộ.
+- [x] **Quét toàn bộ, Dọn rác thông minh & Lập trình/AI:** Hỗ trợ Windows, macOS, Linux; quét OS Temp, Logs, Zalo (tách rõ mức an toàn), IDE caches, package caches (`npm`, `pnpm`, `yarn`, `bun`, `pip`, `uv`, `cargo`, `go`, `gradle`, `nuget`, `homebrew`), project artifacts (`node_modules`, `target`, `.venv`) và model AI cục bộ (`HuggingFace`, `Ollama`, `LM Studio`, `PyTorch`).
+- [x] **Quét file trùng lặp 3 tầng (`BLAKE3`):** Gom theo kích thước → băm nhanh 8 KB đầu/cuối → băm toàn tệp streaming, khóa an toàn luôn giữ ít nhất 1 bản gốc mỗi nhóm.
+- [x] **Phân tích dung lượng (Storage Analyzer):** Biểu đồ Squarified Treemap tương tác hỗ trợ drill-down, thống kê Top 10 định dạng file, danh sách File lớn (hỗ trợ chế độ *Tất cả — Không giới hạn*) và File cũ `>= 90 ngày`.
+- [x] **Sức khỏe ổ cứng & S.M.A.R.T. gốc (không dùng bên thứ 3):** Đọc trực tiếp NVMe/SATA nội bộ và ổ cứng rời USB (ASMedia `0xE6` như ROG ESD-S1C, Realtek `0xE4`, SAT `0x85`) qua Win32 IOCTL / macOS IOKit / Linux ioctl + nâng quyền Administrator 1-click.
+- [x] **Kiểm tra, Sửa lỗi phân vùng & Tối ưu SSD (TRIM):** Tích hợp `chkdsk /scan`, `chkdsk /f /r`, `defrag /L /U` (Windows), `diskutil` (macOS), `fstrim` (Linux) kèm log trực tiếp.
+- [x] **Chính sách, Giấy phép & Đóng gói:** Tích hợp Privacy Policy, Safety Disclaimer, toàn văn GNU GPL v3.0, Third-Party Licenses, song ngữ Việt/Anh, Dark/Light mode và bộ cài Windows `.exe` (NSIS) + `.msi`.
+
+---
+
+## Kế hoạch tiếp theo — `v0.2.0`
+
+### 1. Docker, WSL2 & Trình giả lập Cleaner
+- [ ] Quét và dọn Docker unused images, build cache, stopped containers và dangling volumes (gọi Docker CLI cục bộ an toàn).
+- [ ] Phát hiện tệp đĩa ảo **WSL2 (`ext4.vhdx`)** phình dung lượng trên Windows và hỗ trợ quy trình nén/thu gọn an toàn.
+- [ ] Quét cache **Android SDK / AVD Emulator**, **Adobe Media Cache** (Premiere / After Effects) và **Steam / Epic Shader Cache**.
+
+### 2. Nâng cấp Sửa lỗi ổ đĩa & Chẩn đoán S.M.A.R.T.
+- [ ] Đọc cả ký tự `\r` trong `repair.rs` để hiển thị **thanh tiến độ `%` và `ETA` nhảy theo thời gian thực** trong `chkdsk` Stage 4 & Stage 5.
+- [ ] Tách rõ 2 chế độ: **Sửa lỗi nhanh (`chkdsk /f` — vài giây)** và **Quét sâu toàn bề mặt / Bad Sector (`chkdsk /f /r` — 10–25 phút)**.
+- [ ] Bổ sung **S.M.A.R.T. Short Self-Test (~2 phút)** bằng IOCTL gốc.
+
+### 3. Dọn Cache Trình duyệt & Tàn dư ứng dụng đã gỡ
+- [ ] Quét riêng **Cache trình duyệt** (Chrome, Edge, Brave, Firefox, Arc) — cam kết **không đụng vào Cookie, Mật khẩu, Lịch sử và Bookmark**.
+- [ ] Phát hiện thư mục "mồ côi" (App Leftovers) còn sót lại trong `%APPDATA%` / `%LOCALAPPDATA%` / `~/Library/Application Support` sau khi gỡ phần mềm.
+
+### 4. Cảnh báo thông minh & Khay hệ thống (System Tray)
+- [ ] Tùy chọn thu gọn ứng dụng xuống System Tray (mặc định tắt để giữ nguyên tắc không chạy nền ngoài ý muốn).
+- [ ] Cảnh báo nhẹ khi phân vùng đầy `>= 90%` hoặc khi nhiệt độ SSD/NVMe vượt ngưỡng cấu hình (ví dụ `>= 70 °C`).
+- [ ] Nhắc lịch dọn dẹp định kỳ (hàng tuần / hàng tháng).
+
+---
+
+## Tầm nhìn mở rộng — `v0.3.0`
+
+- [ ] **`cleandesk-cli`:** Xuất bản bản dòng lệnh dùng chung lõi `cleaner-core` (`cleandesk scan --dev`, `cleandesk clean --safe --dry-run`) cho terminal, CI và máy chủ Linux qua SSH.
+- [ ] **Custom Rules Engine (JSON/YAML):** Cho phép người dùng tự khai báo và chia sẻ bộ quy tắc dọn rác tùy chỉnh mà không cần biên dịch lại Rust.
+- [ ] **Ký số & Phân phối chính thức đa kênh:**
+  - Đổi `identifier` trong `tauri.conf.json` từ `com.cleandesk.app` sang `com.cleandesk.desktop` (tránh xung đột đuôi `.app` trên macOS).
+  - Bật chữ ký Auto-Updater (`ed25519`) trên GitHub Releases.
+  - Đăng ký chứng chỉ ký số Windows miễn phí cho mã nguồn mở GPL-3.0 qua **SignPath.io Foundation**.
+  - Phát hành qua **Winget** (Windows), **Homebrew Cask** (macOS) và **Flathub / AUR** (Linux).

@@ -1,0 +1,148 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { check } from "@tauri-apps/plugin-updater";
+import type {
+  AppConfig,
+  AuditEntry,
+  CleanReport,
+  CleanTargetRequest,
+  DeleteMode,
+  DiskHealthReport,
+  DiskInfo,
+  DiskMaintenanceAction,
+  DiskMaintenanceResult,
+  DuplicateScanSummary,
+  MaintenanceLogEvent,
+  PlatformInfo,
+  ProgressEvent,
+  ScanScope,
+  ScanSummary,
+  StorageAnalysisSummary,
+} from "@/types/cleaner";
+
+export async function getPlatformInfo(): Promise<PlatformInfo> {
+  return invoke<PlatformInfo>("get_platform_info");
+}
+
+export async function getDisks(): Promise<DiskInfo[]> {
+  return invoke<DiskInfo[]>("get_disks");
+}
+
+export async function getDiskHealth(): Promise<DiskHealthReport> {
+  return invoke<DiskHealthReport>("get_disk_health");
+}
+
+export async function runDiskMaintenance(
+  mountPoint: string,
+  action: DiskMaintenanceAction,
+  onLog: (event: MaintenanceLogEvent) => void
+): Promise<DiskMaintenanceResult> {
+  const channel = new Channel<MaintenanceLogEvent>();
+  channel.onmessage = onLog;
+  return invoke<DiskMaintenanceResult>("run_disk_maintenance_cmd", {
+    mountPoint,
+    action,
+    onLog: channel,
+  });
+}
+
+export async function getConfig(): Promise<AppConfig> {
+  return invoke<AppConfig>("get_config");
+}
+
+export async function updateConfig(config: AppConfig): Promise<void> {
+  return invoke<void>("update_config", { config });
+}
+
+export async function getAuditLogs(limit = 15): Promise<AuditEntry[]> {
+  return invoke<AuditEntry[]>("get_audit_logs", { limit });
+}
+
+export async function startScan(
+  scope: ScanScope,
+  onProgress: (event: ProgressEvent) => void
+): Promise<ScanSummary> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<ScanSummary>("start_scan", { scope, onProgress: channel });
+}
+
+export async function startDuplicateScan(
+  roots: string[],
+  minSizeBytes: number,
+  onProgress: (event: ProgressEvent) => void
+): Promise<DuplicateScanSummary> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<DuplicateScanSummary>("start_duplicate_scan", {
+    roots,
+    minSizeBytes,
+    onProgress: channel,
+  });
+}
+
+export async function startStorageAnalysis(
+  rootPath: string,
+  largeFileMinBytes: number,
+  staleDays: number,
+  onProgress: (event: ProgressEvent) => void
+): Promise<StorageAnalysisSummary> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<StorageAnalysisSummary>("start_storage_analysis", {
+    rootPath,
+    largeFileMinBytes,
+    staleDays,
+    onProgress: channel,
+  });
+}
+
+export async function startClean(
+  targets: CleanTargetRequest[],
+  mode: DeleteMode,
+  dryRun: boolean,
+  onProgress: (event: ProgressEvent) => void
+): Promise<CleanReport> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<CleanReport>("start_clean", {
+    targets,
+    mode,
+    dryRun,
+    onProgress: channel,
+  });
+}
+
+export async function cancelOperation(): Promise<void> {
+  return invoke<void>("cancel_operation");
+}
+
+export async function openMacOsFdaSettings(): Promise<void> {
+  return invoke<void>("open_macos_fda_settings");
+}
+
+export async function relaunchAsAdmin(): Promise<boolean> {
+  return invoke<boolean>("relaunch_as_admin");
+}
+
+export async function pickFolder(): Promise<string | null> {
+  const result = await open({ directory: true, multiple: false });
+  return typeof result === "string" ? result : null;
+}
+
+export async function revealInFileManager(path: string): Promise<void> {
+  await revealItemInDir(path);
+}
+
+export async function checkForAppUpdate(): Promise<{ available: boolean; version?: string }> {
+  try {
+    const update = await check();
+    if (update?.available) {
+      return { available: true, version: update.version };
+    }
+    return { available: false };
+  } catch {
+    return { available: false };
+  }
+}
