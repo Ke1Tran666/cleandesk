@@ -63,7 +63,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/your-username/cleandesk/releases/latest/download/latest.json"
+        "https://github.com/Ke1Tran666/cleandesk/releases/latest/download/latest.json"
       ],
       "pubkey": ""
     }

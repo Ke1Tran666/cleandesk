@@ -58,25 +58,23 @@ pub fn collect_smart_rules(out: &mut Vec<RuleCandidate>) {
 
     // 3. Flatpak user app caches (~/.var/app/*/cache)
     let flatpak_apps = base.home_dir().join(".var").join("app");
-    if flatpak_apps.is_dir() {
-        if let Ok(entries) = fs::read_dir(&flatpak_apps) {
-            for entry in entries.flatten() {
-                let app_cache = entry.path().join("cache");
-                if app_cache.is_dir() {
-                    let app_id = entry.file_name().to_string_lossy().to_string();
-                    out.push(RuleCandidate {
-                        rule_id: "linux_flatpak_cache".to_string(),
-                        name: format!("Flatpak Cache ({app_id})"),
-                        description: "User-level Flatpak application cache".to_string(),
-                        category: ScanCategory::AppCache,
-                        risk: RiskLevel::Safe,
-                        path: app_cache,
-                        default_selected: true,
-                        contents_only: true,
-                        min_age_days: None,
-                        notes: None,
-                    });
-                }
+    if let Ok(entries) = fs::read_dir(&flatpak_apps) {
+        for entry in entries.flatten() {
+            let app_cache = entry.path().join("cache");
+            if app_cache.is_dir() {
+                let app_id = entry.file_name().to_string_lossy().to_string();
+                out.push(RuleCandidate {
+                    rule_id: "linux_flatpak_cache".to_string(),
+                    name: format!("Flatpak Cache ({app_id})"),
+                    description: "User-level Flatpak application cache".to_string(),
+                    category: ScanCategory::AppCache,
+                    risk: RiskLevel::Safe,
+                    path: app_cache,
+                    default_selected: true,
+                    contents_only: true,
+                    min_age_days: None,
+                    notes: None,
+                });
             }
         }
     }

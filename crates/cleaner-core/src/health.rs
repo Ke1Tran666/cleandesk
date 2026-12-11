@@ -850,20 +850,26 @@ mod mac_native {
 
     fn parse_ioreg_u64(text: &str, key: &str) -> Option<u64> {
         for line in text.lines() {
-            if let Some(idx) = line.find(key) {
-                let after = &line[idx + key.len()..];
-                if let Some(eq) = after.find('=') {
-                    let num_part = after[eq + 1..]
-                        .trim()
-                        .trim_end_matches(',')
-                        .trim();
-                    if let Ok(v) = num_part.parse::<u64>() {
-                        return Some(v);
-                    }
-                }
+            let Some(idx) = line.find(key) else {
+                continue;
+            };
+            let after = &line[idx + key.len()..];
+            let Some(eq) = after.find('=') else {
+                continue;
+            };
+            let num_part = after[eq + 1..].trim().trim_end_matches(',').trim();
+            if let Ok(v) = num_part.parse::<u64>() {
+                return Some(v);
             }
         }
         None
+    }
+
+    fn parse_diskutil_bytes(val: &str) -> Option<u64> {
+        let start = val.find('(')?;
+        let rest = &val[start + 1..];
+        let end = rest.find(" Bytes")?;
+        rest[..end].trim().parse::<u64>().ok()
     }
 
     pub fn collect_drives() -> Vec<PhysicalDriveHealth> {
@@ -924,14 +930,8 @@ mod mac_native {
                         }
                         "SMART Status" if !val.is_empty() => smart_raw = val.to_string(),
                         "Disk Size" => {
-                            if let Some(start) = val.find('(') {
-                                if let Some(end) = val[start + 1..].find(" Bytes") {
-                                    if let Ok(bytes) =
-                                        val[start + 1..start + 1 + end].trim().parse::<u64>()
-                                    {
-                                        size_bytes = bytes;
-                                    }
-                                }
+                            if let Some(bytes) = parse_diskutil_bytes(val) {
+                                size_bytes = bytes;
                             }
                         }
                         _ => {}
@@ -1077,10 +1077,11 @@ mod linux_native {
             0x00, 0x00,
         ];
         let mut buf = [0u8; 512];
-        if linux_sg_io_in(fd, &asm_cdb, &mut buf) {
-            if let Some(m) = parse_nvme_smart_log(&buf) {
-                return Some((m, "Native Linux USB-NVMe (ASMedia)"));
-            }
+        if let Some(m) = linux_sg_io_in(fd, &asm_cdb, &mut buf)
+            .then(|| parse_nvme_smart_log(&buf))
+            .flatten()
+        {
+            return Some((m, "Native Linux USB-NVMe (ASMedia)"));
         }
 
         // 2. Realtek USB-NVMe (0xE4)
@@ -1089,10 +1090,11 @@ mod linux_native {
             0x00, 0x00,
         ];
         buf.fill(0);
-        if linux_sg_io_in(fd, &rtk_cdb, &mut buf) {
-            if let Some(m) = parse_nvme_smart_log(&buf) {
-                return Some((m, "Native Linux USB-NVMe (Realtek)"));
-            }
+        if let Some(m) = linux_sg_io_in(fd, &rtk_cdb, &mut buf)
+            .then(|| parse_nvme_smart_log(&buf))
+            .flatten()
+        {
+            return Some((m, "Native Linux USB-NVMe (Realtek)"));
         }
 
         // 3. SAT ATA PASS-THROUGH(16) (0x85)
@@ -1101,10 +1103,11 @@ mod linux_native {
             0xB0, 0x00,
         ];
         buf.fill(0);
-        if linux_sg_io_in(fd, &sat_cdb, &mut buf) {
-            if let Some(m) = parse_ata_smart_attributes(&buf) {
-                return Some((m, "Native Linux SAT (SG_IO)"));
-            }
+        if let Some(m) = linux_sg_io_in(fd, &sat_cdb, &mut buf)
+            .then(|| parse_ata_smart_attributes(&buf))
+            .flatten()
+        {
+            return Some((m, "Native Linux SAT (SG_IO)"));
         }
         None
     }
@@ -1200,9 +1203,10 @@ mod linux_native {
             }
 
             let model = fs::read_to_string(base.join("device/model"))
+                .ok()
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
-                .unwrap_or_else(|_| format!("/dev/{name}"));
+                .unwrap_or_else(|| format!("/dev/{name}"));
 
             let serial_number = fs::read_to_string(base.join("device/serial"))
                 .ok()
@@ -1230,15 +1234,15 @@ mod linux_native {
 
             let mut hwmon_temp = None;
             let hwmon_dir = base.join("device/hwmon");
-            if hwmon_dir.is_dir() {
-                if let Ok(hw_entries) = fs::read_dir(&hwmon_dir) {
-                    for hw in hw_entries.flatten() {
-                        if let Ok(raw_t) = fs::read_to_string(hw.path().join("temp1_input")) {
-                            if let Ok(milli_c) = raw_t.trim().parse::<i32>() {
-                                hwmon_temp = Some(milli_c / 1000);
-                                break;
-                            }
-                        }
+            if let Ok(hw_entries) = fs::read_dir(&hwmon_dir) {
+                for hw in hw_entries.flatten() {
+                    let parsed_c = fs::read_to_string(hw.path().join("temp1_input"))
+                        .ok()
+                        .and_then(|raw_t| raw_t.trim().parse::<i32>().ok())
+                        .map(|milli_c| milli_c / 1000);
+                    if parsed_c.is_some() {
+                        hwmon_temp = parsed_c;
+                        break;
                     }
                 }
             }
@@ -1317,20 +1321,23 @@ pub fn collect_disk_health() -> DiskHealthReport {
             d.temperature_c.is_none() && d.wear_percent.is_none() && d.power_on_hours.is_none()
         });
 
+    #[cfg(target_os = "windows")]
     let elevated_hint = if missing_deep_sensors && !elevated {
-        #[cfg(target_os = "windows")]
-        {
-            Some("elevate_windows".to_string())
-        }
-        #[cfg(target_os = "linux")]
-        {
-            Some("elevate_linux".to_string())
-        }
-        #[cfg(target_os = "macos")]
-        {
-            None
-        }
+        Some("elevate_windows".to_string())
     } else {
+        None
+    };
+
+    #[cfg(target_os = "linux")]
+    let elevated_hint = if missing_deep_sensors && !elevated {
+        Some("elevate_linux".to_string())
+    } else {
+        None
+    };
+
+    #[cfg(target_os = "macos")]
+    let elevated_hint: Option<String> = {
+        let _ = missing_deep_sensors;
         None
     };
 

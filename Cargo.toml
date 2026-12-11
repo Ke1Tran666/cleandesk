@@ -10,7 +10,7 @@ version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 authors = ["CleanDesk Contributors"]
-repository = "https://github.com/your-username/cleandesk"
+repository = "https://github.com/Ke1Tran666/cleandesk"
 
 [profile.release]
 panic = "abort"
