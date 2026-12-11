@@ -1037,7 +1037,7 @@ mod linux_native {
     fn linux_sg_io_in(fd: i32, cdb: &[u8], out_buf: &mut [u8]) -> bool {
         let mut sense = [0u8; 32];
         let mut hdr = SgIoHdr {
-            interface_id: b'S' as i32,
+            interface_id: i32::from(b'S'),
             dxfer_direction: SG_DXFER_FROM_DEV,
             cmd_len: cdb.len() as u8,
             mx_sb_len: sense.len() as u8,

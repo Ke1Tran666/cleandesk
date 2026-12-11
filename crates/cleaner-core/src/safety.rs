@@ -29,18 +29,17 @@ pub fn is_reparse_or_symlink(path: &Path) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };
-    if meta.file_type().is_symlink() {
-        return true;
-    }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        if (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
-            return true;
-        }
+        meta.file_type().is_symlink()
+            || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
     }
-    false
+    #[cfg(not(target_os = "windows"))]
+    {
+        meta.file_type().is_symlink()
+    }
 }
 
 fn normalize_for_compare(path: &Path) -> String {
@@ -153,10 +152,10 @@ pub fn is_protected_path(path: &Path) -> bool {
             "/users",
         ];
         for root in protected_roots {
-            if norm == root {
-                return true;
-            }
-            if !matches!(root, "/users" | "/library" | "/volumes") && is_path_same_or_child(&norm, root) {
+            if norm == root
+                || (!matches!(root, "/users" | "/library" | "/volumes")
+                    && is_path_same_or_child(&norm, root))
+            {
                 return true;
             }
         }
@@ -181,10 +180,9 @@ pub fn is_protected_path(path: &Path) -> bool {
             "/home",
         ];
         for root in protected_roots {
-            if norm == root {
-                return true;
-            }
-            if !matches!(root, "/home" | "/var") && is_path_same_or_child(&norm, root) {
+            if norm == root
+                || (!matches!(root, "/home" | "/var") && is_path_same_or_child(&norm, root))
+            {
                 return true;
             }
         }
