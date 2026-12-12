@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
 import { type Lang, translations } from "@/i18n/translations";
 import type { RiskLevel } from "@/types/cleaner";
 
@@ -12,26 +13,26 @@ export function RiskBadge({ risk, lang }: RiskBadgeProps) {
 
   if (risk === "safe") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-500 ring-1 ring-emerald-500/30">
-        <CheckCircle2 className="h-3 w-3" />
-        {label}
-      </span>
+      <Badge tone="safe">
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </Badge>
     );
   }
 
   if (risk === "review") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-500 ring-1 ring-amber-500/30">
-        <Info className="h-3 w-3" />
-        {label}
-      </span>
+      <Badge tone="review">
+        <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{label}</span>
+      </Badge>
     );
   }
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-medium text-rose-500 ring-1 ring-rose-500/30">
-      <AlertTriangle className="h-3 w-3" />
-      {label}
-    </span>
+    <Badge tone="danger">
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </Badge>
   );
 }

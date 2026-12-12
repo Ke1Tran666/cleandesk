@@ -18,7 +18,8 @@
         "minWidth": 940,
         "minHeight": 620,
         "resizable": true,
-        "center": true
+        "center": true,
+        "additionalBrowserArgs": "--disable-gpu --in-process-gpu --disable-gpu-compositing --enable-features=NetworkServiceInProcess --disable-extensions --disable-background-networking --disable-sync --disable-component-update --disable-breakpad --disable-crash-reporter --no-pings --renderer-process-limit=1 --disk-cache-size=1048576 --media-cache-size=1 --js-flags=--optimize-for-size --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,BackForwardCache,msEdgeCollections,msEdgeSidebarV2,SpellCheck"
       }
     ],
     "security": {

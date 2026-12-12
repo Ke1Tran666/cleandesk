@@ -1,14 +1,43 @@
 use crate::config::AppConfig;
 use crate::model::{DiskInfo, ProgressEvent, ScanItem, ScanSummary};
 use crate::rules::{collect_candidates, RuleCandidate};
-use crate::safety::{is_protected_path, is_reparse_or_symlink, is_whitelisted};
-use jwalk::WalkDir;
+use crate::safety::{is_protected_path, is_reparse_or_symlink, NormalizedWhitelist};
+use jwalk::{Parallelism, WalkDir};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use sysinfo::{DiskKind, Disks};
+
+const PROGRESS_THROTTLE_MS: u64 = 80;
+
+/// Builds a small, temporary Rayon thread pool (2..=4 threads, 512 KB stacks)
+/// that exits and frees all worker stacks/arenas as soon as the scan completes.
+pub(crate) fn build_scoped_pool() -> Option<Arc<rayon::ThreadPool>> {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
+        .clamp(2, 4);
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(512 * 1024)
+        .thread_name(|idx| format!("cd-scan-{idx}"))
+        .build()
+        .ok()
+        .map(Arc::new)
+}
+
+pub(crate) fn walk_parallelism(pool: &Option<Arc<rayon::ThreadPool>>) -> Parallelism {
+    match pool {
+        Some(p) => Parallelism::RayonExistingPool {
+            pool: Arc::clone(p),
+            busy_timeout: None,
+        },
+        None => Parallelism::Serial,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +66,14 @@ fn system_time_to_age_days(modified: SystemTime) -> u64 {
 /// Computes size, file count, and most recent modification age of a file or directory
 /// without ever descending into symbolic links or NTFS junctions.
 pub fn compute_path_stats(path: &Path, cancel: &AtomicBool) -> DirStats {
+    compute_path_stats_with_pool(path, cancel, &None)
+}
+
+fn compute_path_stats_with_pool(
+    path: &Path,
+    cancel: &AtomicBool,
+    pool: &Option<Arc<rayon::ThreadPool>>,
+) -> DirStats {
     let mut stats = DirStats::default();
     if cancel.load(Ordering::Relaxed) || is_reparse_or_symlink(path) {
         return stats;
@@ -59,6 +96,7 @@ pub fn compute_path_stats(path: &Path, cancel: &AtomicBool) -> DirStats {
     let mut newest_mtime: Option<SystemTime> = root_meta.modified().ok();
 
     let walker = WalkDir::new(path)
+        .parallelism(walk_parallelism(pool))
         .follow_links(false)
         .skip_hidden(false)
         .process_read_dir(|_depth, _path, _state, children| {
@@ -116,6 +154,8 @@ where
     F: Fn(ProgressEvent),
 {
     let start = Instant::now();
+    let pool = build_scoped_pool();
+    let whitelist = NormalizedWhitelist::new(&config.whitelist_paths);
     let candidates: Vec<RuleCandidate> = collect_candidates(scope, config, cancel);
 
     let total_candidates = candidates.len().max(1);
@@ -123,6 +163,7 @@ where
     let total_size = AtomicU64::new(0);
     let mut total_files = 0u64;
     let mut skipped_entries = 0u64;
+    let mut last_emit = Instant::now() - Duration::from_millis(PROGRESS_THROTTLE_MS);
 
     for (idx, candidate) in candidates.into_iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -130,23 +171,26 @@ where
         }
 
         let percent = (((idx + 1) * 100) / total_candidates).min(99) as u8;
-        on_progress(ProgressEvent {
-            phase: "scanning".to_string(),
-            current_rule: candidate.name.clone(),
-            current_path: candidate.path.to_string_lossy().to_string(),
-            scanned_items: items.len(),
-            found_bytes: total_size.load(Ordering::Relaxed),
-            percent,
-        });
+        if last_emit.elapsed().as_millis() as u64 >= PROGRESS_THROTTLE_MS {
+            last_emit = Instant::now();
+            on_progress(ProgressEvent {
+                phase: "scanning".to_string(),
+                current_rule: candidate.name.clone(),
+                current_path: candidate.path.to_string_lossy().to_string(),
+                scanned_items: items.len(),
+                found_bytes: total_size.load(Ordering::Relaxed),
+                percent,
+            });
+        }
 
         if is_reparse_or_symlink(&candidate.path)
             || is_protected_path(&candidate.path)
-            || is_whitelisted(&candidate.path, &config.whitelist_paths)
+            || whitelist.blocks_target(&candidate.path)
         {
             continue;
         }
 
-        let stats = compute_path_stats(&candidate.path, cancel);
+        let stats = compute_path_stats_with_pool(&candidate.path, cancel, &pool);
         skipped_entries = skipped_entries.saturating_add(stats.skipped_entries);
 
         if stats.size_bytes == 0 && stats.file_count == 0 {
@@ -181,17 +225,22 @@ where
             notes: candidate.notes,
         });
 
-        on_progress(ProgressEvent {
-            phase: "scanning".to_string(),
-            current_rule: items.last().map(|i| i.name.clone()).unwrap_or_default(),
-            current_path: items.last().map(|i| i.path.clone()).unwrap_or_default(),
-            scanned_items: items.len(),
-            found_bytes: current_total,
-            percent,
-        });
+        if last_emit.elapsed().as_millis() as u64 >= PROGRESS_THROTTLE_MS {
+            last_emit = Instant::now();
+            on_progress(ProgressEvent {
+                phase: "scanning".to_string(),
+                current_rule: items.last().map(|i| i.name.clone()).unwrap_or_default(),
+                current_path: items.last().map(|i| i.path.clone()).unwrap_or_default(),
+                scanned_items: items.len(),
+                found_bytes: current_total,
+                percent,
+            });
+        }
     }
 
+    drop(pool);
     items.sort_by_key(|b| std::cmp::Reverse(b.size_bytes));
+    items.shrink_to_fit();
 
     let final_total = total_size.load(Ordering::Relaxed);
     on_progress(ProgressEvent {

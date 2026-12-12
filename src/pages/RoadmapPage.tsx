@@ -8,17 +8,14 @@ import {
   Terminal,
   Wrench,
 } from "lucide-react";
+import { PageHeader } from "@/components/patterns/PageShell";
+import { Badge } from "@/components/ui/Badge";
 import { translations } from "@/i18n/translations";
 import { useCleanerStore } from "@/stores/useCleanerStore";
 
 export function RoadmapPage() {
-  const { config } = useCleanerStore();
-  const t = translations[config.language];
-  const isLight = config.theme === "light";
-
-  const cardClass = isLight
-    ? "border-slate-200 bg-white"
-    : "border-slate-800/90 bg-slate-900/60";
+  const language = useCleanerStore((s) => s.config.language);
+  const t = translations[language];
 
   const v02Cards = [
     {
@@ -26,28 +23,28 @@ export function RoadmapPage() {
       title: t.roadmap.v02DockerTitle,
       desc: t.roadmap.v02DockerDesc,
       badge: "v0.2.0",
-      color: "bg-sky-500/15 text-sky-400",
+      iconClass: "border-info-border bg-info-soft text-info-fg",
     },
     {
       icon: Wrench,
       title: t.roadmap.v02RepairTitle,
       desc: t.roadmap.v02RepairDesc,
       badge: "v0.2.0",
-      color: "bg-emerald-500/15 text-emerald-500",
+      iconClass: "border-accent-border bg-accent-soft text-accent-fg",
     },
     {
       icon: Globe,
       title: t.roadmap.v02BrowserTitle,
       desc: t.roadmap.v02BrowserDesc,
       badge: "v0.2.0",
-      color: "bg-violet-500/15 text-violet-400",
+      iconClass: "border-violet-border bg-violet-soft text-violet-fg",
     },
     {
       icon: Bell,
       title: t.roadmap.v02TrayTitle,
       desc: t.roadmap.v02TrayDesc,
       badge: "v0.2.0",
-      color: "bg-amber-500/15 text-amber-500",
+      iconClass: "border-risk-review-border bg-risk-review-soft text-risk-review-fg",
     },
   ];
 
@@ -57,101 +54,97 @@ export function RoadmapPage() {
       title: t.roadmap.v03CliTitle,
       desc: t.roadmap.v03CliDesc,
       badge: "v0.3.0",
-      color: "bg-teal-500/15 text-teal-400",
+      iconClass: "border-accent-border bg-accent-soft text-accent-fg",
     },
     {
       icon: FileCode2,
       title: t.roadmap.v03RulesTitle,
       desc: t.roadmap.v03RulesDesc,
       badge: "v0.3.0",
-      color: "bg-indigo-500/15 text-indigo-400",
+      iconClass: "border-violet-border bg-violet-soft text-violet-fg",
     },
     {
       icon: PackageCheck,
       title: t.roadmap.v03DistTitle,
       desc: t.roadmap.v03DistDesc,
       badge: "v0.3.0",
-      color: "bg-rose-500/15 text-rose-400",
+      iconClass: "border-risk-danger-border bg-risk-danger-soft text-risk-danger-fg",
     },
   ];
 
   return (
-    <div className="space-y-6 pb-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">{t.roadmap.title}</h2>
-        <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-          {t.roadmap.subtitle}
-        </p>
-      </div>
+    <div className="space-y-5 pb-4">
+      <PageHeader title={t.roadmap.title} subtitle={t.roadmap.subtitle} />
 
-      {/* Upcoming v0.2.0 */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
-            {t.roadmap.sectionV02}
-          </h3>
-        </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <section className="space-y-2.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-accent-fg">
+          {t.roadmap.sectionV02}
+        </h3>
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {v02Cards.map((card) => {
             const Icon = card.icon;
             return (
-              <div key={card.title} className={`rounded-2xl border p-5 ${cardClass}`}>
-                <div className="flex items-center justify-between">
+              <div
+                key={card.title}
+                className="rounded-xl border border-border-subtle bg-surface-card p-4.5 shadow-card"
+              >
+                <div className="flex items-center justify-between gap-2">
                   <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${card.color}`}
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border ${card.iconClass}`}
                   >
-                    <Icon className="h-5 w-5" />
+                    <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                   </div>
-                  <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-500 ring-1 ring-emerald-500/30">
+                  <Badge tone="accent" mono>
                     {card.badge}
-                  </span>
+                  </Badge>
                 </div>
-                <h4 className="mt-4 text-sm font-bold">{card.title}</h4>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{card.desc}</p>
+                <h4 className="mt-3.5 text-sm font-semibold text-fg-primary">{card.title}</h4>
+                <p className="mt-1 text-xs leading-relaxed text-fg-secondary">{card.desc}</p>
               </div>
             );
           })}
         </div>
       </section>
 
-      {/* Future v0.3.0 */}
-      <section className="space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+      <section className="space-y-2.5">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
           {t.roadmap.sectionV03}
         </h3>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
           {v03Cards.map((card) => {
             const Icon = card.icon;
             return (
-              <div key={card.title} className={`rounded-2xl border p-5 ${cardClass}`}>
-                <div className="flex items-center justify-between">
+              <div
+                key={card.title}
+                className="rounded-xl border border-border-subtle bg-surface-card p-4.5 shadow-card"
+              >
+                <div className="flex items-center justify-between gap-2">
                   <div
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${card.color}`}
+                    className={`flex h-9 w-9 items-center justify-center rounded-lg border ${card.iconClass}`}
                   >
-                    <Icon className="h-5 w-5" />
+                    <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                   </div>
-                  <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
+                  <Badge tone="neutral" mono>
                     {card.badge}
-                  </span>
+                  </Badge>
                 </div>
-                <h4 className="mt-4 text-sm font-bold">{card.title}</h4>
-                <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{card.desc}</p>
+                <h4 className="mt-3.5 text-sm font-semibold text-fg-primary">{card.title}</h4>
+                <p className="mt-1 text-xs leading-relaxed text-fg-secondary">{card.desc}</p>
               </div>
             );
           })}
         </div>
       </section>
 
-      {/* Shipped v0.1.0 summary */}
-      <section className={`space-y-3 rounded-2xl border p-5 ${cardClass}`}>
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+      <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
           {t.roadmap.sectionShipped}
         </h3>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {t.roadmap.shippedItems.map((item) => (
-            <div key={item} className="flex items-center gap-2 text-xs">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-              <span className={isLight ? "text-slate-700" : "text-slate-300"}>{item}</span>
+            <div key={item} className="flex items-center gap-2.5 text-[13px] text-fg-primary">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-safe-fg" aria-hidden="true" />
+              <span>{item}</span>
             </div>
           ))}
         </div>

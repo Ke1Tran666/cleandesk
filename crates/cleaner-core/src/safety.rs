@@ -8,6 +8,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -72,6 +73,84 @@ fn is_path_same_or_child(candidate: &str, base: &str) -> bool {
     }
 }
 
+fn cached_home_norm() -> Option<&'static str> {
+    static HOME_NORM: OnceLock<Option<String>> = OnceLock::new();
+    HOME_NORM
+        .get_or_init(|| {
+            BaseDirs::new().map(|base| {
+                let home_canon = fs::canonicalize(base.home_dir())
+                    .unwrap_or_else(|_| base.home_dir().to_path_buf());
+                normalize_for_compare(&home_canon)
+            })
+        })
+        .as_deref()
+}
+
+/// Pre-normalized whitelist entries for fast O(N) path checks without repeated canonicalization.
+#[derive(Debug, Clone, Default)]
+pub struct NormalizedWhitelist {
+    entries: Vec<String>,
+}
+
+impl NormalizedWhitelist {
+    pub fn new(whitelist: &[String]) -> Self {
+        let entries = whitelist
+            .iter()
+            .filter_map(|raw| {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let w_path = PathBuf::from(trimmed);
+                let w_canon = fs::canonicalize(&w_path).unwrap_or(w_path);
+                Some(normalize_for_compare(&w_canon))
+            })
+            .collect();
+        Self { entries }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Fast check during directory walking: avoids canonicalizing `path` when whitelist is empty.
+    pub fn is_inside(&self, path: &Path) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let target_norm = normalize_for_compare(path);
+        if self
+            .entries
+            .iter()
+            .any(|w| is_path_same_or_child(&target_norm, w))
+        {
+            return true;
+        }
+        if let Ok(canon) = fs::canonicalize(path) {
+            let canon_norm = normalize_for_compare(&canon);
+            if canon_norm != target_norm {
+                return self
+                    .entries
+                    .iter()
+                    .any(|w| is_path_same_or_child(&canon_norm, w));
+            }
+        }
+        false
+    }
+
+    /// Checks if `path` is whitelisted OR is an ancestor of a whitelisted path.
+    pub fn blocks_target(&self, path: &Path) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let target_canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let target_norm = normalize_for_compare(&target_canon);
+        self.entries.iter().any(|w| {
+            is_path_same_or_child(&target_norm, w) || is_path_same_or_child(w, &target_norm)
+        })
+    }
+}
+
 /// Hardcoded OS-level and sensitive directory blocklist.
 pub fn is_protected_path(path: &Path) -> bool {
     let norm = normalize_for_compare(path);
@@ -82,16 +161,17 @@ pub fn is_protected_path(path: &Path) -> bool {
     }
 
     // Block user's home directory itself or any ancestor of home directory
-    if let Some(base) = BaseDirs::new() {
-        let home_canon = fs::canonicalize(base.home_dir()).unwrap_or_else(|_| base.home_dir().to_path_buf());
-        let home_norm = normalize_for_compare(&home_canon);
-        if norm == home_norm || is_path_same_or_child(&home_norm, &norm) {
+    if let Some(home_norm) = cached_home_norm() {
+        if norm == home_norm || is_path_same_or_child(home_norm, &norm) {
             return true;
         }
         // Block deleting top-level critical user folders as a whole (Desktop, Documents, Pictures, etc.)
         for personal in ["desktop", "documents", "pictures", "music", "videos", "movies"] {
-            let personal_norm = format!("{home_norm}/{personal}");
-            if norm == personal_norm {
+            if norm.len() == home_norm.len() + 1 + personal.len()
+                && norm.starts_with(home_norm)
+                && norm.as_bytes().get(home_norm.len()) == Some(&b'/')
+                && &norm[home_norm.len() + 1..] == personal
+            {
                 return true;
             }
         }
@@ -194,46 +274,19 @@ pub fn is_protected_path(path: &Path) -> bool {
 /// Checks if a path itself is whitelisted or located inside a whitelisted directory.
 /// Used during scanning/walking so scanning a parent directory still visits non-whitelisted siblings.
 pub fn is_inside_whitelist(path: &Path, whitelist: &[String]) -> bool {
-    let target_canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let target_norm = normalize_for_compare(&target_canon);
-
-    for raw in whitelist {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let w_path = PathBuf::from(trimmed);
-        let w_canon = fs::canonicalize(&w_path).unwrap_or(w_path);
-        let w_norm = normalize_for_compare(&w_canon);
-
-        if is_path_same_or_child(&target_norm, &w_norm) {
-            return true;
-        }
+    if whitelist.is_empty() {
+        return false;
     }
-    false
+    NormalizedWhitelist::new(whitelist).is_inside(path)
 }
 
 /// Checks if a target path is whitelisted OR is an ancestor of a whitelisted path.
 /// Used before deletion so deleting a parent directory can never wipe a whitelisted subfolder.
 pub fn is_whitelisted(path: &Path, whitelist: &[String]) -> bool {
-    let target_canon = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let target_norm = normalize_for_compare(&target_canon);
-
-    for raw in whitelist {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let w_path = PathBuf::from(trimmed);
-        let w_canon = fs::canonicalize(&w_path).unwrap_or(w_path);
-        let w_norm = normalize_for_compare(&w_canon);
-
-        // Protect the whitelisted path, anything inside it, AND any parent directory that would wipe it
-        if is_path_same_or_child(&target_norm, &w_norm) || is_path_same_or_child(&w_norm, &target_norm) {
-            return true;
-        }
+    if whitelist.is_empty() {
+        return false;
     }
-    false
+    NormalizedWhitelist::new(whitelist).blocks_target(path)
 }
 
 /// Validates that a path is safe to clean before any deletion occurs.

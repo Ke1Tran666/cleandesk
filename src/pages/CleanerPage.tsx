@@ -1,19 +1,24 @@
-import { useMemo, useState } from "react";
-import {
-  CheckCircle2,
-  Loader2,
-  Radar,
-  Search,
-  Sparkles,
-  Square,
-  Trash2,
-  X,
-} from "lucide-react";
-import { DryRunModal } from "@/components/DryRunModal";
+import { lazy, Suspense, useMemo, useState } from "react";
+import { Radar, Sparkles, Square, Trash2 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
 import { FilterToggle } from "@/components/FilterToggle";
 import { RiskFilterDropdown, type RiskFilterValue } from "@/components/RiskFilterDropdown";
 import { ScanItemTable } from "@/components/ScanItemTable";
+
+const DryRunModal = lazy(() =>
+  import("@/components/DryRunModal").then((m) => ({ default: m.DryRunModal }))
+);
+import {
+  CleanReportBanner,
+  EmptyState,
+  PageHeader,
+  StickyActionBar,
+  TaskProgressBanner,
+} from "@/components/patterns/PageShell";
+import { Button } from "@/components/ui/Button";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { translations } from "@/i18n/translations";
+import { cn } from "@/lib/cn";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { useCleanerStore } from "@/stores/useCleanerStore";
 import type { ScanCategory } from "@/types/cleaner";
@@ -33,7 +38,9 @@ const ALL_CATEGORIES: ScanCategory[] = [...SMART_CATEGORIES, ...DEV_AI_CATEGORIE
 
 export function CleanerPage({ mode }: CleanerPageProps) {
   const {
-    config,
+    uiMode,
+    language,
+    staleArtifactDays,
     scanSummary,
     scannedScopes,
     selectedIds,
@@ -47,10 +54,29 @@ export function CleanerPage({ mode }: CleanerPageProps) {
     selectAllVisible,
     clearSelection,
     dismissReport,
-  } = useCleanerStore();
+  } = useCleanerStore(
+    useShallow((s) => ({
+      uiMode: s.uiMode,
+      language: s.config.language,
+      staleArtifactDays: s.config.staleArtifactDays,
+      scanSummary: s.scanSummary,
+      scannedScopes: s.scannedScopes,
+      selectedIds: s.selectedIds,
+      isScanning: s.isScanning,
+      isCleaning: s.isCleaning,
+      progress: s.progress,
+      lastReport: s.lastReport,
+      runScanScope: s.runScanScope,
+      cancelActiveTask: s.cancelActiveTask,
+      selectSafeOnly: s.selectSafeOnly,
+      selectAllVisible: s.selectAllVisible,
+      clearSelection: s.clearSelection,
+      dismissReport: s.dismissReport,
+    }))
+  );
 
-  const t = translations[config.language];
-  const isLight = config.theme === "light";
+  const t = translations[language];
+  const isAdvanced = uiMode === "advanced";
 
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilterValue>("all");
@@ -99,23 +125,24 @@ export function CleanerPage({ mode }: CleanerPageProps) {
     () =>
       scopedItems.filter(
         (item) =>
-          item.lastModifiedDays !== null && item.lastModifiedDays >= config.staleArtifactDays
+          item.lastModifiedDays !== null && item.lastModifiedDays >= staleArtifactDays
       ).length,
-    [scopedItems, config.staleArtifactDays]
+    [scopedItems, staleArtifactDays]
   );
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return scopedItems.filter((item) => {
-      if (mode === "all") {
+      if (isAdvanced && mode === "all") {
         if (groupFilter === "smart" && !SMART_CATEGORIES.includes(item.category)) return false;
         if (groupFilter === "dev_ai" && !DEV_AI_CATEGORIES.includes(item.category)) return false;
       }
       if (riskFilter !== "all" && item.risk !== riskFilter) return false;
       if (
+        isAdvanced &&
         (mode === "dev_ai" || mode === "all") &&
         staleOnly &&
-        (item.lastModifiedDays === null || item.lastModifiedDays < config.staleArtifactDays)
+        (item.lastModifiedDays === null || item.lastModifiedDays < staleArtifactDays)
       ) {
         return false;
       }
@@ -124,7 +151,16 @@ export function CleanerPage({ mode }: CleanerPageProps) {
       }
       return true;
     });
-  }, [scopedItems, query, riskFilter, groupFilter, staleOnly, mode, config.staleArtifactDays]);
+  }, [
+    scopedItems,
+    query,
+    riskFilter,
+    groupFilter,
+    staleOnly,
+    mode,
+    isAdvanced,
+    staleArtifactDays,
+  ]);
 
   const selectedItems = useMemo(
     () => scopedItems.filter((item) => selectedIds.has(item.id)),
@@ -134,118 +170,82 @@ export function CleanerPage({ mode }: CleanerPageProps) {
   const selectedBytes = selectedItems.reduce((sum, i) => sum + i.sizeBytes, 0);
   const totalScopedBytes = scopedItems.reduce((sum, i) => sum + i.sizeBytes, 0);
 
-  return (
-    <div className="flex h-full flex-col gap-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">
-            {mode === "all"
-              ? t.cleaner.allTitle
-              : mode === "smart"
-              ? t.cleaner.smartTitle
-              : t.cleaner.devAiTitle}
-          </h2>
-          <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            {mode === "all"
-              ? t.cleaner.allSubtitle
-              : mode === "smart"
-              ? t.cleaner.smartSubtitle
-              : t.cleaner.devAiSubtitle}
-          </p>
-        </div>
+  const pageTitle =
+    mode === "all"
+      ? t.cleaner.allTitle
+      : mode === "smart"
+      ? t.cleaner.smartTitle
+      : t.cleaner.devAiTitle;
 
-        <div className="flex items-center gap-2">
-          {isScanning ? (
-            <button
-              type="button"
-              onClick={() => void cancelActiveTask()}
-              className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-500"
-            >
-              <Square className="h-4 w-4 fill-current" />
+  const pageSubtitle =
+    mode === "all"
+      ? t.cleaner.allSubtitle
+      : mode === "smart"
+      ? t.cleaner.smartSubtitle
+      : t.cleaner.devAiSubtitle;
+
+  return (
+    <div className="flex flex-1 flex-col gap-5 pb-4">
+      <PageHeader
+        title={pageTitle}
+        subtitle={pageSubtitle}
+        actions={
+          isScanning ? (
+            <Button variant="danger" size="lg" onClick={() => void cancelActiveTask()}>
+              <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               {t.cleaner.cancel}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               disabled={isCleaning}
               onClick={() => void runScanScope(mode)}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"
             >
-              <Radar className="h-4 w-4" />
+              <Radar className="h-4.5 w-4.5" aria-hidden="true" />
               {hasScannedThisScope ? t.cleaner.rescan : t.cleaner.scanNow}
-            </button>
-          )}
-        </div>
-      </div>
+            </Button>
+          )
+        }
+      />
 
       {isScanning && progress && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-          <div className="flex items-center justify-between text-sm font-medium">
-            <div className="flex items-center gap-2 text-emerald-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>
-                {t.cleaner.scanning} {progress.currentRule}
-              </span>
-            </div>
-            <span className="font-bold tabular-nums text-emerald-500">
-              {progress.percent}% • {formatBytes(progress.foundBytes)}
-            </span>
-          </div>
-          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800/70">
-            <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-150"
-              style={{ width: `${progress.percent}%` }}
-            />
-          </div>
-          {progress.currentPath && (
-            <p className="mt-1.5 truncate font-mono text-[11px] text-slate-400">
-              {progress.currentPath}
-            </p>
-          )}
-        </div>
+        <TaskProgressBanner
+          label={`${t.cleaner.scanning} ${progress.currentRule}`}
+          meta={`${progress.percent}% • ${formatBytes(progress.foundBytes)}`}
+          percent={progress.percent}
+          currentPath={isAdvanced ? progress.currentPath : undefined}
+        />
       )}
 
       {lastReport && !lastReport.dryRun && (
-        <div className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
-            <div className="text-xs">
-              <p className="text-sm font-semibold text-emerald-500">
-                {t.cleaner.reportSuccess} — {t.cleaner.reportFreed}{" "}
-                {formatBytes(lastReport.totalFreedBytes)} ({lastReport.succeeded} OK
-                {lastReport.failed > 0 ? `, ${lastReport.failed} ${t.cleaner.reportSkipped}` : ""})
-              </p>
-              {lastReport.mode === "trash" && (
-                <p className="mt-0.5 text-slate-400">{t.cleaner.trashHint}</p>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={dismissReport}
-            className="rounded-md p-1 text-slate-400 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <CleanReportBanner
+          report={lastReport}
+          successLabel={t.cleaner.reportSuccess}
+          freedLabel={t.cleaner.reportFreed}
+          skippedLabel={t.cleaner.reportSkipped}
+          trashHint={t.cleaner.trashHint}
+          closeLabel={t.common.close}
+          onDismiss={dismissReport}
+        />
       )}
 
       {!hasScannedThisScope && !isScanning ? (
-        <div
-          className={`flex flex-1 flex-col items-center justify-center rounded-2xl border p-12 text-center ${
-            isLight ? "border-slate-200 bg-white" : "border-slate-800 bg-slate-900/40"
-          }`}
-        >
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
-            <Sparkles className="h-7 w-7" />
-          </div>
-          <h3 className="mt-4 text-lg font-semibold">{t.cleaner.emptyTitle}</h3>
-          <p className="mt-1 max-w-md text-sm text-slate-400">{t.cleaner.emptyDesc}</p>
-        </div>
+        <EmptyState
+          icon={<Sparkles className="h-6.5 w-6.5" aria-hidden="true" />}
+          title={t.cleaner.emptyTitle}
+          description={t.cleaner.emptyDesc}
+          action={
+            <Button variant="primary" size="lg" onClick={() => void runScanScope(mode)}>
+              <Radar className="h-4.5 w-4.5" aria-hidden="true" />
+              {t.cleaner.scanNow}
+            </Button>
+          }
+        />
       ) : (
         <>
-          {mode === "all" && (
-            <div className="flex flex-wrap items-center gap-2">
+          {isAdvanced && mode === "all" && (
+            <div className="flex flex-wrap items-center gap-2" role="tablist">
               {(
                 [
                   { id: "all" as const, label: t.cleaner.groupAll, count: groupCounts.all },
@@ -258,24 +258,24 @@ export function CleanerPage({ mode }: CleanerPageProps) {
                   <button
                     key={tab.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => setGroupFilter(tab.id)}
-                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+                    className={cn(
+                      "inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-[13px] font-semibold transition-colors duration-150",
                       active
-                        ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-500"
-                        : isLight
-                        ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                    }`}
+                        ? "border-accent-border bg-accent-soft text-accent-fg"
+                        : "border-border-subtle bg-surface-card text-fg-secondary shadow-card hover:bg-surface-hover hover:text-fg-primary"
+                    )}
                   >
                     <span>{tab.label}</span>
                     <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-xs tabular-nums leading-none",
                         active
-                          ? "bg-emerald-500/20 text-emerald-400"
-                          : isLight
-                          ? "bg-slate-100 text-slate-600"
-                          : "bg-slate-800 text-slate-400"
-                      }`}
+                          ? "bg-accent-solid/15 text-accent-fg"
+                          : "bg-surface-subtle text-fg-secondary"
+                      )}
                     >
                       {tab.count}
                     </span>
@@ -285,104 +285,128 @@ export function CleanerPage({ mode }: CleanerPageProps) {
             </div>
           )}
 
+          {/* Filter Toolbar — Simple in Basic mode, Rich in Advanced mode */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t.cleaner.searchPlaceholder}
-                  className={`w-64 rounded-lg border py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-500 ${
-                    isLight
-                      ? "border-slate-200 bg-white text-slate-900"
-                      : "border-slate-700 bg-slate-900 text-slate-100"
-                  }`}
-                />
-              </div>
-
-              <RiskFilterDropdown
-                value={riskFilter}
-                onChange={setRiskFilter}
-                counts={riskCounts}
-                lang={config.language}
-                isLight={isLight}
+            <div className="flex flex-wrap items-center gap-2.5">
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                placeholder={t.cleaner.searchPlaceholder}
+                clearLabel={t.common.clearSearch}
+                className="w-68"
               />
 
-              {(mode === "dev_ai" || mode === "all") && (
-                <FilterToggle
-                  checked={staleOnly}
-                  onChange={setStaleOnly}
-                  label={`${t.cleaner.staleOnly} ${config.staleArtifactDays} ${t.cleaner.days}`}
-                  count={staleCount}
-                  isLight={isLight}
-                />
+              {!isAdvanced ? (
+                <div className="inline-flex items-center gap-1 rounded-xl bg-surface-subtle p-1">
+                  <button
+                    type="button"
+                    onClick={() => setRiskFilter("all")}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-[13px] font-medium transition-all",
+                      riskFilter === "all"
+                        ? "bg-surface-card font-semibold text-fg-primary shadow-card"
+                        : "text-fg-secondary hover:text-fg-primary"
+                    )}
+                  >
+                    {t.common.allItems} ({riskCounts.all})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRiskFilter("safe")}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-[13px] font-medium transition-all",
+                      riskFilter === "safe"
+                        ? "bg-surface-card font-semibold text-safe-fg shadow-card"
+                        : "text-fg-secondary hover:text-fg-primary"
+                    )}
+                  >
+                    {t.common.safeOnly} ({riskCounts.safe})
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <RiskFilterDropdown
+                    value={riskFilter}
+                    onChange={setRiskFilter}
+                    counts={riskCounts}
+                    lang={language}
+                  />
+
+                  {(mode === "dev_ai" || mode === "all") && (
+                    <FilterToggle
+                      checked={staleOnly}
+                      onChange={setStaleOnly}
+                      label={`${t.cleaner.staleOnly} ${staleArtifactDays} ${t.cleaner.days}`}
+                      count={staleCount}
+                    />
+                  )}
+                </>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button
-                type="button"
-                onClick={() => selectSafeOnly(filteredItems)}
-                className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-medium text-emerald-500 hover:bg-emerald-500/20"
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="soft-accent" size="sm" onClick={() => selectSafeOnly(filteredItems)}>
                 {t.cleaner.selectSafe}
-              </button>
-              <button
-                type="button"
-                onClick={() => selectAllVisible(filteredItems)}
-                className="rounded-lg border border-slate-700 px-2.5 py-1.5 font-medium text-slate-400 hover:text-slate-200"
-              >
-                {t.cleaner.selectAll}
-              </button>
-              <button
-                type="button"
-                onClick={clearSelection}
-                className="rounded-lg border border-slate-700 px-2.5 py-1.5 font-medium text-slate-400 hover:text-slate-200"
-              >
-                {t.cleaner.clearSelection}
-              </button>
+              </Button>
+              {isAdvanced && (
+                <Button variant="secondary" size="sm" onClick={() => selectAllVisible(filteredItems)}>
+                  {t.cleaner.selectAll}
+                </Button>
+              )}
+              {selectedItems.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={clearSelection}>
+                  {t.cleaner.clearSelection}
+                </Button>
+              )}
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto pr-1">
+          <div className="flex-1">
             <ScanItemTable items={filteredItems} />
           </div>
 
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 ${
-              isLight ? "border-slate-200 bg-white" : "border-slate-800 bg-slate-900/90"
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-4 text-xs">
-              <span>
-                {t.cleaner.found}: <strong>{formatBytes(totalScopedBytes)}</strong> (
-                {scopedItems.length})
-              </span>
-              {scanSummary && (
-                <span className="text-slate-400">• {formatDuration(scanSummary.durationMs)}</span>
-              )}
-              <span className="text-emerald-500">
-                {t.cleaner.selected}: <strong>{formatBytes(selectedBytes)}</strong> (
-                {selectedItems.length})
-              </span>
-            </div>
-
-            <button
-              type="button"
-              disabled={selectedItems.length === 0 || isScanning || isCleaning}
-              onClick={() => setShowModal(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <Trash2 className="h-4 w-4" />
-              {t.cleaner.previewClean} ({formatBytes(selectedBytes)})
-            </button>
-          </div>
+          <StickyActionBar
+            left={
+              <>
+                <span className="tabular-nums">
+                  {t.cleaner.found}:{" "}
+                  <strong className="font-semibold text-fg-primary">
+                    {formatBytes(totalScopedBytes)}
+                  </strong>{" "}
+                  ({scopedItems.length})
+                </span>
+                {isAdvanced && scanSummary && (
+                  <span className="tabular-nums text-fg-muted">
+                    · {formatDuration(scanSummary.durationMs)}
+                  </span>
+                )}
+                <span className="font-medium tabular-nums text-accent-fg">
+                  {t.cleaner.selected}: <strong>{formatBytes(selectedBytes)}</strong> (
+                  {selectedItems.length})
+                </span>
+              </>
+            }
+            right={
+              <Button
+                variant="primary"
+                size="md"
+                disabled={selectedItems.length === 0 || isScanning || isCleaning}
+                onClick={() => setShowModal(true)}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                {isAdvanced ? t.cleaner.previewClean : t.common.basicCleanBtn} (
+                {formatBytes(selectedBytes)})
+              </Button>
+            }
+          />
         </>
       )}
 
-      {showModal && <DryRunModal items={selectedItems} onClose={() => setShowModal(false)} />}
+      {showModal && (
+        <Suspense fallback={null}>
+          <DryRunModal items={selectedItems} onClose={() => setShowModal(false)} />
+        </Suspense>
+      )}
     </div>
   );
 }

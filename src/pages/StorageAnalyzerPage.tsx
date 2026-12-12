@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   ArrowLeft,
-  Check,
-  CheckCircle2,
   ChevronRight,
   Clock,
   File,
@@ -11,17 +10,32 @@ import {
   FolderOpen,
   FolderPlus,
   HardDrive,
-  Loader2,
   PieChart,
-  Search,
   Sparkles,
   Square,
   Trash2,
-  X,
 } from "lucide-react";
-import { DryRunModal } from "@/components/DryRunModal";
-import { StorageTreemap } from "@/components/StorageTreemap";
+
+const DryRunModal = lazy(() =>
+  import("@/components/DryRunModal").then((m) => ({ default: m.DryRunModal }))
+);
+const StorageTreemap = lazy(() =>
+  import("@/components/StorageTreemap").then((m) => ({ default: m.StorageTreemap }))
+);
+import {
+  CleanReportBanner,
+  EmptyState,
+  PageHeader,
+  StickyActionBar,
+  TaskProgressBanner,
+} from "@/components/patterns/PageShell";
+import { Badge } from "@/components/ui/Badge";
+import { ProgressBar } from "@/components/ui/Banner";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { translations } from "@/i18n/translations";
+import { cn } from "@/lib/cn";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { pickFolder, revealInFileManager } from "@/lib/tauri";
 import { useCleanerStore } from "@/stores/useCleanerStore";
@@ -38,12 +52,12 @@ const LARGE_THRESHOLDS = [
 ];
 
 const EXT_COLORS = [
-  "bg-emerald-500",
-  "bg-sky-500",
-  "bg-violet-500",
-  "bg-amber-500",
-  "bg-rose-500",
-  "bg-teal-500",
+  "bg-violet-600",
+  "bg-blue-600",
+  "bg-indigo-600",
+  "bg-emerald-600",
+  "bg-amber-600",
+  "bg-rose-600",
 ];
 
 function findNodeByTrail(root: StorageNode, trail: string[]): StorageNode {
@@ -58,7 +72,8 @@ function findNodeByTrail(root: StorageNode, trail: string[]): StorageNode {
 
 export function StorageAnalyzerPage() {
   const {
-    config,
+    uiMode,
+    language,
     disks,
     analyzerRoot,
     analyzerLargeMinBytes,
@@ -73,10 +88,29 @@ export function StorageAnalyzerPage() {
     runCleanCustomItems,
     cancelActiveTask,
     dismissReport,
-  } = useCleanerStore();
+  } = useCleanerStore(
+    useShallow((s) => ({
+      uiMode: s.uiMode,
+      language: s.config.language,
+      disks: s.disks,
+      analyzerRoot: s.analyzerRoot,
+      analyzerLargeMinBytes: s.analyzerLargeMinBytes,
+      analyzerSummary: s.analyzerSummary,
+      isScanning: s.isScanning,
+      isCleaning: s.isCleaning,
+      progress: s.progress,
+      lastReport: s.lastReport,
+      setAnalyzerRoot: s.setAnalyzerRoot,
+      setAnalyzerLargeMinBytes: s.setAnalyzerLargeMinBytes,
+      runStorageAnalysisAction: s.runStorageAnalysisAction,
+      runCleanCustomItems: s.runCleanCustomItems,
+      cancelActiveTask: s.cancelActiveTask,
+      dismissReport: s.dismissReport,
+    }))
+  );
 
-  const t = translations[config.language];
-  const isLight = config.theme === "light";
+  const t = translations[language];
+  const isAdvanced = uiMode === "advanced";
 
   const [subTab, setSubTab] = useState<AnalyzerTab>("map");
   const [trail, setTrail] = useState<string[]>([]);
@@ -84,12 +118,20 @@ export function StorageAnalyzerPage() {
   const [visibleLimit, setVisibleLimit] = useState(100);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
   const [modalItems, setModalItems] = useState<ScanItem[] | null>(null);
+  const [targetExpanded, setTargetExpanded] = useState(true);
+
+  const isCompactTarget = Boolean(analyzerSummary) && !isScanning && !targetExpanded;
 
   useEffect(() => {
     setTrail([]);
     setSelectedPaths(new Set());
     setVisibleLimit(100);
   }, [analyzerSummary?.root.path]);
+
+  const handleRunAnalysis = (overrideRoot?: string) => {
+    setTargetExpanded(false);
+    void runStorageAnalysisAction(overrideRoot);
+  };
 
   const handleSelectThreshold = (bytes: number) => {
     setAnalyzerLargeMinBytes(bytes);
@@ -98,10 +140,6 @@ export function StorageAnalyzerPage() {
       void runStorageAnalysisAction(analyzerRoot, bytes);
     }
   };
-
-  const cardClass = isLight
-    ? "border-slate-200 bg-white"
-    : "border-slate-800/90 bg-slate-900/60";
 
   const handlePickFolder = async () => {
     const folder = await pickFolder();
@@ -133,7 +171,6 @@ export function StorageAnalyzerPage() {
     if (node.children.length > 0) {
       setTrail((prev) => [...prev, node.path]);
     } else {
-      // At preview depth limit -> deep scan directly into this folder
       void runStorageAnalysisAction(node.path);
     }
   };
@@ -187,6 +224,8 @@ export function StorageAnalyzerPage() {
       }));
   }, [analyzerSummary, selectedPaths]);
 
+  const selectedFileBytes = selectedFileScanItems.reduce((s, i) => s + i.sizeBytes, 0);
+
   const openCleanSingleNode = (node: StorageNode) => {
     if (node.isVirtualOther) return;
     setModalItems([
@@ -195,7 +234,7 @@ export function StorageAnalyzerPage() {
         ruleId: "storage_analyzer_node",
         name: node.name,
         description: node.isDir
-          ? `${node.fileCount.toLocaleString()} files`
+          ? `${node.fileCount.toLocaleString()} ${t.cleaner.files}`
           : node.path,
         category: "app_cache",
         risk: "caution",
@@ -210,203 +249,190 @@ export function StorageAnalyzerPage() {
     ]);
   };
 
-  return (
-    <div className="flex h-full flex-col gap-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{t.analyzer.title}</h2>
-          <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            {t.analyzer.subtitle}
-          </p>
-        </div>
+  const activeThresholdLabel =
+    LARGE_THRESHOLDS.find((p) => p.bytes === analyzerLargeMinBytes)?.label ?? null;
 
-        <div className="flex items-center gap-2">
-          {isScanning ? (
-            <button
-              type="button"
-              onClick={() => void cancelActiveTask()}
-              className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-500"
-            >
-              <Square className="h-4 w-4 fill-current" />
+  return (
+    <div className="flex flex-1 flex-col gap-5 pb-4">
+      <PageHeader
+        title={isAdvanced ? t.analyzer.title : t.nav.analyzer}
+        subtitle={t.analyzer.subtitle}
+        actions={
+          isScanning ? (
+            <Button variant="danger" size="lg" onClick={() => void cancelActiveTask()}>
+              <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               {t.cleaner.cancel}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               disabled={!analyzerRoot || isCleaning}
-              onClick={() => void runStorageAnalysisAction()}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
+              onClick={() => handleRunAnalysis()}
             >
-              <PieChart className="h-4 w-4" />
+              <PieChart className="h-4.5 w-4.5" aria-hidden="true" />
               {analyzerSummary ? t.analyzer.reanalyzeBtn : t.analyzer.analyzeBtn}
-            </button>
-          )}
-        </div>
-      </div>
+            </Button>
+          )
+        }
+      />
 
       {/* Drive / Folder Selector Bar */}
-      <div className={`space-y-3 rounded-2xl border p-4 ${cardClass}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            {t.analyzer.targetLabel}
-          </span>
-          <button
-            type="button"
-            disabled={isScanning}
-            onClick={() => void handlePickFolder()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-50"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            {t.analyzer.pickFolder}
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {disks.map((disk) => {
-            const active = analyzerRoot === disk.mountPoint;
-            return (
-              <button
-                key={disk.mountPoint}
-                type="button"
-                disabled={isScanning}
-                onClick={() => setAnalyzerRoot(disk.mountPoint)}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
-                  active
-                    ? "border-emerald-500 bg-emerald-500/15 text-emerald-500"
-                    : isLight
-                    ? "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                    : "border-slate-700/80 bg-slate-950/60 text-slate-300 hover:border-slate-600"
-                }`}
-              >
-                <HardDrive className="h-3.5 w-3.5" />
-                <span className="font-semibold">{disk.mountPoint}</span>
-                <span className="text-[11px] text-slate-400">
-                  {formatBytes(disk.usedBytes)} / {formatBytes(disk.totalBytes)}
-                </span>
-              </button>
-            );
-          })}
-
-          {analyzerRoot && !disks.some((d) => d.mountPoint === analyzerRoot) && (
-            <span
-              className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-3 py-1.5 font-mono text-xs text-emerald-500`}
-            >
-              <Folder className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{analyzerRoot}</span>
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          <span className="text-xs text-slate-400">{t.analyzer.thresholdLabel}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {LARGE_THRESHOLDS.map((preset) => {
-              const active = analyzerLargeMinBytes === preset.bytes;
-              const pillLabel =
-                preset.label === null ? t.analyzer.allNoLimit : `≥ ${preset.label}`;
-              return (
-                <button
-                  key={preset.bytes}
-                  type="button"
-                  disabled={isScanning}
-                  onClick={() => handleSelectThreshold(preset.bytes)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-all ${
-                    active
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-500"
-                      : isLight
-                      ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      : "border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-600"
-                  }`}
-                >
-                  {pillLabel}
-                </button>
-              );
-            })}
+      <div className="rounded-2xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
+        {isCompactTarget ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <HardDrive className="h-4 w-4 shrink-0 text-accent-fg" aria-hidden="true" />
+              <span className="truncate font-semibold text-fg-primary">{analyzerRoot}</span>
+              {isAdvanced && (
+                <Badge tone="neutral" shape="tag">
+                  {activeThresholdLabel === null
+                    ? t.analyzer.allNoLimit
+                    : `≥ ${activeThresholdLabel}`}
+                </Badge>
+              )}
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => setTargetExpanded(true)}>
+              {t.common.changeTarget}
+            </Button>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-fg-primary">
+                {t.analyzer.targetLabel}
+              </span>
+              <div className="flex items-center gap-2">
+                {analyzerSummary && (
+                  <Button variant="ghost" size="sm" onClick={() => setTargetExpanded(false)}>
+                    {t.common.hideTarget}
+                  </Button>
+                )}
+                <Button
+                  variant="soft-accent"
+                  size="sm"
+                  disabled={isScanning}
+                  onClick={() => void handlePickFolder()}
+                >
+                  <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.analyzer.pickFolder}
+                </Button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {disks.map((disk) => {
+                const active = analyzerRoot === disk.mountPoint;
+                return (
+                  <button
+                    key={disk.mountPoint}
+                    type="button"
+                    disabled={isScanning}
+                    onClick={() => setAnalyzerRoot(disk.mountPoint)}
+                    className={cn(
+                      "inline-flex h-9.5 items-center gap-2.5 rounded-xl border px-3.5 text-[13px] font-medium transition-colors duration-150 disabled:opacity-50",
+                      active
+                        ? "border-accent-border bg-accent-soft text-accent-fg font-semibold"
+                        : "border-border-subtle bg-surface-subtle text-fg-secondary hover:border-border-strong hover:bg-surface-hover hover:text-fg-primary"
+                    )}
+                  >
+                    <HardDrive className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="font-semibold">
+                      {disk.name ? `${disk.name} (${disk.mountPoint})` : disk.mountPoint}
+                    </span>
+                    <span className="text-xs tabular-nums text-fg-muted">
+                      {formatBytes(disk.usedBytes)} / {formatBytes(disk.totalBytes)}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {analyzerRoot && !disks.some((d) => d.mountPoint === analyzerRoot) && (
+                <span className="inline-flex max-w-full items-center gap-2 rounded-xl border border-accent-border bg-accent-soft px-3.5 py-2 text-[13px] font-medium text-accent-fg">
+                  <Folder className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{analyzerRoot}</span>
+                </span>
+              )}
+            </div>
+
+            {isAdvanced && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span className="text-[13px] text-fg-secondary">{t.analyzer.thresholdLabel}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {LARGE_THRESHOLDS.map((preset) => {
+                    const active = analyzerLargeMinBytes === preset.bytes;
+                    const pillLabel =
+                      preset.label === null ? t.analyzer.allNoLimit : `≥ ${preset.label}`;
+                    return (
+                      <button
+                        key={preset.bytes}
+                        type="button"
+                        disabled={isScanning}
+                        onClick={() => handleSelectThreshold(preset.bytes)}
+                        className={cn(
+                          "h-7.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors duration-150 disabled:opacity-50",
+                          active
+                            ? "border-accent-border bg-accent-soft font-semibold text-accent-fg"
+                            : "border-border-default bg-surface-card text-fg-secondary hover:border-border-strong hover:bg-surface-hover hover:text-fg-primary"
+                        )}
+                      >
+                        {pillLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Progress */}
       {isScanning && progress && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-          <div className="flex items-center justify-between text-sm font-medium">
-            <div className="flex items-center gap-2 text-emerald-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{t.analyzer.analyzing}</span>
-            </div>
-            <span className="font-bold tabular-nums text-emerald-500">
-              {formatBytes(progress.foundBytes)} • {progress.scannedItems.toLocaleString()}{" "}
-              {t.cleaner.files}
-            </span>
-          </div>
-          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800/70">
-            <div className="h-full w-2/3 animate-pulse rounded-full bg-emerald-500" />
-          </div>
-          {progress.currentPath && (
-            <p className="mt-1.5 truncate font-mono text-[11px] text-slate-400">
-              {progress.currentPath}
-            </p>
-          )}
-        </div>
+        <TaskProgressBanner
+          label={t.analyzer.analyzing}
+          meta={`${formatBytes(progress.foundBytes)} • ${progress.scannedItems.toLocaleString()} ${t.cleaner.files}`}
+          indeterminate
+          currentPath={isAdvanced ? progress.currentPath : undefined}
+        />
       )}
 
       {lastReport && !lastReport.dryRun && (
-        <div className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
-            <div className="text-xs">
-              <p className="text-sm font-semibold text-emerald-500">
-                {t.cleaner.reportSuccess} — {t.cleaner.reportFreed}{" "}
-                {formatBytes(lastReport.totalFreedBytes)} ({lastReport.succeeded} OK)
-              </p>
-              {lastReport.mode === "trash" && (
-                <p className="mt-0.5 text-slate-400">{t.cleaner.trashHint}</p>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={dismissReport}
-            className="rounded-md p-1 text-slate-400 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <CleanReportBanner
+          report={lastReport}
+          successLabel={t.cleaner.reportSuccess}
+          freedLabel={t.cleaner.reportFreed}
+          skippedLabel={t.cleaner.reportSkipped}
+          trashHint={t.cleaner.trashHint}
+          closeLabel={t.common.close}
+          onDismiss={dismissReport}
+        />
       )}
 
-      {/* Main Content */}
       {!analyzerSummary && !isScanning ? (
-        <div
-          className={`flex flex-1 flex-col items-center justify-center rounded-2xl border p-12 text-center ${
-            isLight ? "border-slate-200 bg-white" : "border-slate-800 bg-slate-900/40"
-          }`}
-        >
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
-            <Sparkles className="h-7 w-7" />
-          </div>
-          <h3 className="mt-4 text-lg font-semibold">{t.analyzer.emptyTitle}</h3>
-          <p className="mt-1 max-w-md text-sm text-slate-400">{t.analyzer.emptyDesc}</p>
-        </div>
+        <EmptyState
+          icon={<Sparkles className="h-6.5 w-6.5" aria-hidden="true" />}
+          title={t.analyzer.emptyTitle}
+          description={t.analyzer.emptyDesc}
+        />
       ) : analyzerSummary && currentNode ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pr-1">
+        <div className="flex flex-col gap-5">
           {/* Summary strip */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            <div className={`rounded-2xl border p-4 ${cardClass}`}>
-              <p className="text-xs text-slate-400">{t.analyzer.totalScanned}</p>
-              <p className="mt-1 text-2xl font-bold text-emerald-500">
+          <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-3">
+            <div className="rounded-2xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
+              <p className="text-[13px] text-fg-secondary">{t.analyzer.totalScanned}</p>
+              <p className="mt-1 text-2xl font-bold tabular-nums text-accent-fg">
                 {formatBytes(analyzerSummary.totalSizeBytes)}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400">
-                {analyzerSummary.totalFiles.toLocaleString()} {t.cleaner.files} •{" "}
-                {analyzerSummary.totalDirs.toLocaleString()} {t.analyzer.folders} •{" "}
-                {formatDuration(analyzerSummary.durationMs)}
+              <p className="mt-1 text-xs tabular-nums text-fg-muted">
+                {analyzerSummary.totalFiles.toLocaleString()} {t.cleaner.files} ·{" "}
+                {analyzerSummary.totalDirs.toLocaleString()} {t.analyzer.folders}
+                {isAdvanced ? ` · ${formatDuration(analyzerSummary.durationMs)}` : ""}
               </p>
             </div>
 
-            <div className={`rounded-2xl border p-4 ${cardClass}`}>
-              <p className="text-xs text-slate-400">{t.analyzer.topExtensions}</p>
-              <div className="mt-2.5 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-800/60">
+            <div className="rounded-2xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
+              <p className="text-[13px] text-fg-secondary">{t.analyzer.topExtensions}</p>
+              <div className="mt-3 flex h-2 w-full overflow-hidden rounded-full bg-track">
                 {analyzerSummary.topExtensions.slice(0, 6).map((ext, i) => {
                   const pct =
                     analyzerSummary.totalSizeBytes > 0
@@ -422,203 +448,207 @@ export function StorageAnalyzerPage() {
                   );
                 })}
               </div>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {analyzerSummary.topExtensions.slice(0, 5).map((ext, i) => (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {analyzerSummary.topExtensions.slice(0, 4).map((ext, i) => (
                   <span
                     key={ext.extension}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-800/60 px-1.5 py-0.5 text-[10px] font-medium text-slate-300"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-surface-subtle px-2 py-1 text-xs font-medium text-fg-primary"
                   >
-                    <span className={`h-2 w-2 rounded-full ${EXT_COLORS[i % EXT_COLORS.length]}`} />
+                    <span
+                      className={cn("h-2 w-2 rounded-full", EXT_COLORS[i % EXT_COLORS.length])}
+                      aria-hidden="true"
+                    />
                     <span>{ext.extension}</span>
-                    <span className="text-slate-400">{formatBytes(ext.sizeBytes)}</span>
+                    <span className="tabular-nums text-fg-muted">
+                      {formatBytes(ext.sizeBytes)}
+                    </span>
                   </span>
                 ))}
               </div>
             </div>
 
-            <div className={`rounded-2xl border p-4 ${cardClass}`}>
-              <p className="text-xs text-slate-400">{t.analyzer.largeAndStale}</p>
-              <div className="mt-2 flex items-center gap-5">
+            <div className="rounded-2xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
+              <p className="text-[13px] text-fg-secondary">{t.analyzer.largeAndStale}</p>
+              <div className="mt-2.5 flex items-center gap-6">
                 <div>
-                  <p className="text-xl font-bold">{analyzerSummary.largeFiles.length}</p>
-                  <p className="text-[11px] text-slate-400">{t.analyzer.tabLarge}</p>
-                </div>
-                <div className="h-8 w-px bg-slate-800" />
-                <div>
-                  <p className="text-xl font-bold text-amber-500">
-                    {analyzerSummary.staleLargeFiles.length}
+                  <p className="text-xl font-bold tabular-nums text-fg-primary">
+                    {analyzerSummary.largeFiles.length.toLocaleString()}
                   </p>
-                  <p className="text-[11px] text-slate-400">{t.analyzer.tabStale}</p>
+                  <p className="text-xs text-fg-muted">{t.analyzer.tabLarge}</p>
+                </div>
+                <div className="h-9 w-px bg-border-subtle" aria-hidden="true" />
+                <div>
+                  <p className="text-xl font-bold tabular-nums text-risk-review-fg">
+                    {analyzerSummary.staleLargeFiles.length.toLocaleString()}
+                  </p>
+                  <p className="text-xs text-fg-muted">{t.analyzer.tabStale}</p>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Sub-view tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { id: "map" as const, label: t.analyzer.tabMap, icon: PieChart },
-                  {
-                    id: "large" as const,
-                    label: `${t.analyzer.tabLarge} (${analyzerSummary.totalMatchingLargeFiles.toLocaleString()})`,
-                    icon: FileWarning,
-                  },
-                  {
-                    id: "stale" as const,
-                    label: `${t.analyzer.tabStale} (${analyzerSummary.staleLargeFiles.length})`,
-                    icon: Clock,
-                  },
-                ]
-              ).map(({ id, label, icon: Icon }) => {
-                const active = subTab === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSubTab(id)}
-                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
-                      active
-                        ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-500"
-                        : isLight
-                        ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                        : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200"
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {subTab !== "map" && selectedFileScanItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setModalItems(selectedFileScanItems)}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {t.cleaner.previewClean} ({selectedFileScanItems.length} •{" "}
-                {formatBytes(selectedFileScanItems.reduce((s, i) => s + i.sizeBytes, 0))})
-              </button>
-            )}
+          {/* Sub-view segmented tabs */}
+          <div
+            className="inline-flex w-fit flex-wrap items-center gap-1 rounded-xl bg-surface-subtle p-1"
+            role="tablist"
+          >
+            {(
+              [
+                { id: "map" as const, label: t.analyzer.tabMap, icon: PieChart },
+                {
+                  id: "large" as const,
+                  label: `${t.analyzer.tabLarge} (${analyzerSummary.totalMatchingLargeFiles.toLocaleString()})`,
+                  icon: FileWarning,
+                },
+                {
+                  id: "stale" as const,
+                  label: `${t.analyzer.tabStale} (${analyzerSummary.staleLargeFiles.length})`,
+                  icon: Clock,
+                },
+              ]
+            ).map(({ id, label, icon: Icon }) => {
+              const active = subTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSubTab(id)}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-[13px] font-medium transition-all duration-150",
+                    active
+                      ? "bg-surface-card font-semibold text-accent-fg shadow-card"
+                      : "text-fg-secondary hover:text-fg-primary"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Tab 1: Treemap + Folder Drill-Down */}
           {subTab === "map" && (
             <div className="space-y-4">
-              {/* Breadcrumb bar */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1 text-xs">
+                <nav
+                  aria-label="Breadcrumb"
+                  className="flex flex-wrap items-center gap-1 text-[13px]"
+                >
                   {trail.length > 0 && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="mr-1.5"
                       onClick={() => setTrail((prev) => prev.slice(0, -1))}
-                      className={`mr-1 inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-medium ${
-                        isLight
-                          ? "border-slate-200 bg-white hover:bg-slate-50"
-                          : "border-slate-700 bg-slate-900 hover:bg-slate-800"
-                      }`}
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                       {t.analyzer.backUp}
-                    </button>
+                    </Button>
                   )}
 
                   {breadcrumbNodes.map((bNode, idx) => (
                     <span key={bNode.path} className="inline-flex items-center gap-1">
-                      {idx > 0 && <ChevronRight className="h-3.5 w-3.5 text-slate-500" />}
+                      {idx > 0 && (
+                        <ChevronRight className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
+                      )}
                       <button
                         type="button"
                         onClick={() => setTrail(trail.slice(0, idx))}
-                        className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                        className={cn(
+                          "rounded-lg px-2.5 py-1 font-medium transition-colors duration-150",
                           idx === breadcrumbNodes.length - 1
-                            ? "bg-emerald-500/15 text-emerald-500"
-                            : "text-slate-400 hover:text-slate-200"
-                        }`}
+                            ? "bg-accent-soft font-semibold text-accent-fg"
+                            : "text-fg-secondary hover:bg-surface-hover hover:text-fg-primary"
+                        )}
                       >
                         {bNode.name}
                       </button>
                     </span>
                   ))}
-                </div>
+                </nav>
 
-                {trail.length > 0 && (
-                  <button
-                    type="button"
+                {isAdvanced && trail.length > 0 && (
+                  <Button
+                    variant="soft-accent"
+                    size="sm"
                     disabled={isScanning}
-                    onClick={() => void runStorageAnalysisAction(currentNode.path)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20"
+                    onClick={() => handleRunAnalysis(currentNode.path)}
                   >
-                    <PieChart className="h-3.5 w-3.5" />
+                    <PieChart className="h-3.5 w-3.5" aria-hidden="true" />
                     {t.analyzer.deepScanHere}
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              <StorageTreemap
-                nodes={currentNode.children}
-                onSelectFolder={handleDrillInto}
-                hoverHint={t.analyzer.hoverHint}
-                isLight={isLight}
-              />
+              <Suspense fallback={<div className="h-72 rounded-xl bg-surface-subtle" />}>
+                <StorageTreemap
+                  nodes={currentNode.children}
+                  onSelectFolder={handleDrillInto}
+                  hoverHint={t.analyzer.hoverHint}
+                  otherLabel={t.common.otherGroup}
+                  filesLabel={t.cleaner.files}
+                />
+              </Suspense>
 
-              {/* Ranked children list */}
-              <div className={`overflow-hidden rounded-2xl border ${cardClass}`}>
+              <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-card">
                 {currentNode.children.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-400">
+                  <div className="p-8 text-center text-sm text-fg-secondary">
                     {t.analyzer.depthLimitHint}
                   </div>
                 ) : (
-                  <div className="divide-y divide-slate-800/40">
+                  <div className="divide-y divide-border-subtle">
                     {currentNode.children.map((child) => (
                       <div
                         key={`${child.path}-${child.name}`}
-                        className={`flex items-center gap-3 px-4 py-3 text-xs transition-colors ${
-                          isLight ? "hover:bg-slate-50" : "hover:bg-slate-800/40"
-                        }`}
+                        className="flex items-center gap-3.5 px-5 py-3.5 text-[13.5px] transition-colors duration-150 hover:bg-surface-hover/50"
                       >
                         <button
                           type="button"
                           disabled={!child.isDir || child.isVirtualOther}
                           onClick={() => handleDrillInto(child)}
-                          className={`flex min-w-0 flex-1 items-center gap-3 text-left ${
-                            child.isDir && !child.isVirtualOther ? "cursor-pointer" : "cursor-default"
-                          }`}
+                          className={cn(
+                            "flex min-w-0 flex-1 items-center gap-3.5 text-left",
+                            child.isDir && !child.isVirtualOther
+                              ? "cursor-pointer"
+                              : "cursor-default"
+                          )}
                         >
                           <div
-                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                            className={cn(
+                              "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
                               child.isVirtualOther
-                                ? "bg-slate-700/40 text-slate-400"
+                                ? "bg-surface-subtle text-fg-muted"
                                 : child.isDir
-                                ? "bg-emerald-500/15 text-emerald-500"
-                                : "bg-sky-500/15 text-sky-400"
-                            }`}
+                                ? "bg-accent-soft text-accent-fg"
+                                : "bg-info-soft text-info-fg"
+                            )}
                           >
                             {child.isDir ? (
-                              <Folder className="h-4 w-4" />
+                              <Folder className="h-4.5 w-4.5" aria-hidden="true" />
                             ) : (
-                              <File className="h-4 w-4" />
+                              <File className="h-4.5 w-4.5" aria-hidden="true" />
                             )}
                           </div>
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="truncate font-semibold">{child.name}</span>
-                              <span className="shrink-0 font-bold tabular-nums">
+                              <span className="truncate font-semibold text-fg-primary">
+                                {child.name}
+                              </span>
+                              <span className="shrink-0 font-bold tabular-nums text-fg-primary">
                                 {formatBytes(child.sizeBytes)}
                               </span>
                             </div>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800/50">
-                                <div
-                                  className="h-full rounded-full bg-emerald-500/80"
-                                  style={{ width: `${Math.min(100, Math.max(child.percentage, 1))}%` }}
-                                />
-                              </div>
-                              <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-slate-400">
+                            <div className="mt-1.5 flex items-center gap-2.5">
+                              <ProgressBar
+                                percent={Math.min(100, Math.max(child.percentage, 1))}
+                                size="sm"
+                                className="flex-1"
+                              />
+                              <span className="w-12 shrink-0 text-right text-xs tabular-nums text-fg-muted">
                                 {child.percentage.toFixed(1)}%
                               </span>
                             </div>
@@ -627,22 +657,21 @@ export function StorageAnalyzerPage() {
 
                         {!child.isVirtualOther && (
                           <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
+                            <IconButton
+                              ariaLabel={`${t.cleaner.reveal}: ${child.name}`}
                               title={t.cleaner.reveal}
                               onClick={() => void revealInFileManager(child.path)}
-                              className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
                             >
-                              <FolderOpen className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
+                              <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                            </IconButton>
+                            <IconButton
+                              ariaLabel={`${t.analyzer.moveTrash}: ${child.name}`}
                               title={t.analyzer.moveTrash}
+                              tone="danger"
                               onClick={() => openCleanSingleNode(child)}
-                              className="rounded-md p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </IconButton>
                           </div>
                         )}
                       </div>
@@ -655,28 +684,21 @@ export function StorageAnalyzerPage() {
 
           {/* Tab 2 & 3: Large Files / Stale Large Files */}
           {subTab !== "map" && (
-            <div className="space-y-3">
+            <div className="space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative w-72">
-                    <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                    <input
-                      type="text"
-                      value={query}
-                      onChange={(e) => {
-                        setQuery(e.target.value);
-                        setVisibleLimit(100);
-                      }}
-                      placeholder={t.analyzer.searchPlaceholder}
-                      className={`w-full rounded-lg border py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-500 ${
-                        isLight
-                          ? "border-slate-200 bg-white text-slate-900"
-                          : "border-slate-700 bg-slate-900 text-slate-100"
-                      }`}
-                    />
-                  </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <SearchInput
+                    value={query}
+                    onChange={(val) => {
+                      setQuery(val);
+                      setVisibleLimit(100);
+                    }}
+                    placeholder={t.analyzer.searchPlaceholder}
+                    clearLabel={t.common.clearSearch}
+                    className="w-72"
+                  />
 
-                  {subTab === "large" && (
+                  {isAdvanced && subTab === "large" && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       {LARGE_THRESHOLDS.map((preset) => {
                         const active = analyzerLargeMinBytes === preset.bytes;
@@ -688,13 +710,12 @@ export function StorageAnalyzerPage() {
                             type="button"
                             disabled={isScanning}
                             onClick={() => handleSelectThreshold(preset.bytes)}
-                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all ${
+                            className={cn(
+                              "h-8.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors duration-150 disabled:opacity-50",
                               active
-                                ? "border-emerald-500 bg-emerald-500/15 text-emerald-500"
-                                : isLight
-                                ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                                : "border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200"
-                            }`}
+                                ? "border-accent-border bg-accent-soft font-semibold text-accent-fg"
+                                : "border-border-default bg-surface-card text-fg-secondary hover:border-border-strong hover:bg-surface-hover hover:text-fg-primary"
+                            )}
                           >
                             {pillLabel}
                           </button>
@@ -705,11 +726,13 @@ export function StorageAnalyzerPage() {
                 </div>
 
                 {subTab === "large" && analyzerSummary.totalMatchingLargeFiles > 0 && (
-                  <span className="text-xs text-slate-400">
+                  <span className="text-[13px] tabular-nums text-fg-secondary">
                     {t.analyzer.showingFiles}{" "}
-                    <strong>{Math.min(visibleLimit, activeFileList.length).toLocaleString()}</strong>{" "}
+                    <strong className="font-semibold text-fg-primary">
+                      {Math.min(visibleLimit, activeFileList.length).toLocaleString()}
+                    </strong>{" "}
                     {t.analyzer.ofFiles}{" "}
-                    <strong>
+                    <strong className="font-semibold text-fg-primary">
                       {(query.trim()
                         ? activeFileList.length
                         : analyzerSummary.totalMatchingLargeFiles
@@ -720,54 +743,41 @@ export function StorageAnalyzerPage() {
                 )}
               </div>
 
-              <div className={`overflow-hidden rounded-2xl border ${cardClass}`}>
+              <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-card">
                 {activeFileList.length === 0 ? (
-                  <div className="p-10 text-center text-xs text-slate-400">
+                  <div className="p-12 text-center text-sm text-fg-secondary">
                     {subTab === "large" ? t.analyzer.noLargeFiles : t.analyzer.noStaleFiles}
                   </div>
                 ) : (
                   <>
-                    <div className="divide-y divide-slate-800/40">
+                    <div className="divide-y divide-border-subtle">
                       {activeFileList.slice(0, visibleLimit).map((file) => {
                         const checked = selectedPaths.has(file.path);
                         return (
                           <div
                             key={file.path}
-                            className={`flex items-center gap-3 px-4 py-3 text-xs transition-colors ${
-                              checked
-                                ? isLight
-                                  ? "bg-emerald-50/70"
-                                  : "bg-emerald-500/8"
-                                : isLight
-                                ? "hover:bg-slate-50"
-                                : "hover:bg-slate-800/40"
-                            }`}
+                            className={cn(
+                              "flex items-center gap-3.5 px-5 py-3.5 text-[13.5px] transition-colors duration-150",
+                              checked ? "bg-accent-soft/70" : "hover:bg-surface-hover/50"
+                            )}
                           >
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={checked}
-                              onClick={() => toggleFileSelect(file.path)}
-                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-all ${
-                                checked
-                                  ? "border-emerald-500 bg-emerald-500 text-white"
-                                  : isLight
-                                  ? "border-slate-300 bg-white hover:border-emerald-500"
-                                  : "border-slate-600 bg-slate-950 hover:border-emerald-500"
-                              }`}
-                            >
-                              {checked && <Check className="h-3 w-3 stroke-[3]" />}
-                            </button>
+                            <Checkbox
+                              checked={checked}
+                              ariaLabel={file.path}
+                              onChange={() => toggleFileSelect(file.path)}
+                            />
 
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate font-semibold">{file.name}</span>
-                                <span className="rounded bg-slate-800/70 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                                  {file.extension}
+                                <span className="truncate font-semibold text-fg-primary">
+                                  {file.name}
                                 </span>
+                                <Badge tone="neutral" shape="tag" mono={isAdvanced}>
+                                  {file.extension}
+                                </Badge>
                                 {file.lastModifiedDays !== null && (
-                                  <span className="text-[11px] text-amber-500">
-                                    •{" "}
+                                  <span className="text-xs font-medium tabular-nums text-risk-review-fg">
+                                    ·{" "}
                                     {file.lastModifiedDays === 0
                                       ? t.cleaner.today
                                       : `${file.lastModifiedDays} ${t.cleaner.ageDays}`}
@@ -775,62 +785,97 @@ export function StorageAnalyzerPage() {
                                 )}
                               </div>
                               <p
-                                className="mt-0.5 truncate font-mono text-[11px] text-slate-400"
+                                className={cn(
+                                  "mt-0.5 truncate text-xs text-fg-muted",
+                                  isAdvanced && "font-mono"
+                                )}
                                 title={file.path}
                               >
-                                {file.path}
+                                {isAdvanced ? file.path : file.parentDir}
                               </p>
                             </div>
 
-                            <span className="shrink-0 font-bold tabular-nums">
+                            <span className="shrink-0 font-bold tabular-nums text-fg-primary">
                               {formatBytes(file.sizeBytes)}
                             </span>
 
-                            <button
-                              type="button"
+                            <IconButton
+                              ariaLabel={`${t.cleaner.reveal}: ${file.name}`}
                               title={t.cleaner.reveal}
                               onClick={() => void revealInFileManager(file.path)}
-                              className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
                             >
-                              <FolderOpen className="h-3.5 w-3.5" />
-                            </button>
+                              <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                            </IconButton>
                           </div>
                         );
                       })}
                     </div>
 
                     {activeFileList.length > visibleLimit && (
-                      <div className="border-t border-slate-800/50 p-3 text-center">
-                        <button
-                          type="button"
+                      <div className="border-t border-border-subtle p-3.5 text-center">
+                        <Button
+                          variant="soft-accent"
+                          size="sm"
                           onClick={() => setVisibleLimit((prev) => prev + 100)}
-                          className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-1.5 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20"
                         >
                           {t.analyzer.loadMore} (
-                          {(activeFileList.length - visibleLimit).toLocaleString()} còn lại)
-                        </button>
+                          {(activeFileList.length - visibleLimit).toLocaleString()}{" "}
+                          {t.common.remaining})
+                        </Button>
                       </div>
                     )}
                   </>
                 )}
               </div>
+
+              {selectedFileScanItems.length > 0 && (
+                <StickyActionBar
+                  left={
+                    <span className="font-medium tabular-nums text-accent-fg">
+                      {t.cleaner.selected}: <strong>{formatBytes(selectedFileBytes)}</strong> (
+                      {selectedFileScanItems.length})
+                    </span>
+                  }
+                  right={
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setSelectedPaths(new Set())}
+                      >
+                        {t.cleaner.clearSelection}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        onClick={() => setModalItems(selectedFileScanItems)}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        {isAdvanced ? t.cleaner.previewClean : t.common.basicCleanBtn} (
+                        {formatBytes(selectedFileBytes)})
+                      </Button>
+                    </>
+                  }
+                />
+              )}
             </div>
           )}
         </div>
       ) : null}
 
       {modalItems && (
-        <DryRunModal
-          items={modalItems}
-          onClean={async (mode, dryRun) => {
-            const res = await runCleanCustomItems(modalItems, mode, dryRun);
-            if (res && !dryRun) {
-              setSelectedPaths(new Set());
-            }
-            return res;
-          }}
-          onClose={() => setModalItems(null)}
-        />
+        <Suspense fallback={null}>
+          <DryRunModal
+            items={modalItems}
+            onClean={async (mode, dryRun) => {
+              const res = await runCleanCustomItems(modalItems, mode, dryRun);
+              if (res && !dryRun) {
+                setSelectedPaths(new Set());
+              }
+              return res;
+            }}
+            onClose={() => setModalItems(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

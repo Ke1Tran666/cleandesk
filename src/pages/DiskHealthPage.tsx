@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Activity,
   AlertTriangle,
@@ -17,7 +18,12 @@ import {
   Thermometer,
   Wrench,
 } from "lucide-react";
+import { PageHeader } from "@/components/patterns/PageShell";
+import { Badge } from "@/components/ui/Badge";
+import { Banner, ProgressBar } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
 import { translations } from "@/i18n/translations";
+import { cn } from "@/lib/cn";
 import { formatBytes, formatDuration, formatTimestamp } from "@/lib/format";
 import { relaunchAsAdmin, runDiskMaintenance } from "@/lib/tauri";
 import { useCleanerStore } from "@/stores/useCleanerStore";
@@ -37,10 +43,19 @@ function aggregateStatus(drives: PhysicalDriveHealth[]): HealthStatus {
   return "unknown";
 }
 
+const MAX_MAINT_LOG_LINES = 500;
+
 export function DiskHealthPage() {
-  const { config, platform, diskHealth, isLoadingHealth, loadDiskHealth } = useCleanerStore();
-  const t = translations[config.language];
-  const isLight = config.theme === "light";
+  const { language, platform, diskHealth, isLoadingHealth, loadDiskHealth } = useCleanerStore(
+    useShallow((s) => ({
+      language: s.config.language,
+      platform: s.platform,
+      diskHealth: s.diskHealth,
+      isLoadingHealth: s.isLoadingHealth,
+      loadDiskHealth: s.loadDiskHealth,
+    }))
+  );
+  const t = translations[language];
   const currentOs = platform?.os ?? "windows";
 
   const verifyDesc =
@@ -91,68 +106,67 @@ export function DiskHealthPage() {
 
     try {
       const res = await runDiskMaintenance(selectedVolume, action, (ev) => {
-        setMaintLogs((prev) => [...prev, ev]);
+        setMaintLogs((prev) =>
+          prev.length >= MAX_MAINT_LOG_LINES ? [...prev.slice(-(MAX_MAINT_LOG_LINES - 1)), ev] : [...prev, ev]
+        );
       });
       setMaintResult(res);
       if (res.success) {
         void loadDiskHealth();
       }
     } catch (e) {
-      setMaintLogs((prev) => [...prev, { line: String(e), isError: true }]);
+      setMaintLogs((prev) => {
+        const next = { line: String(e), isError: true };
+        return prev.length >= MAX_MAINT_LOG_LINES
+          ? [...prev.slice(-(MAX_MAINT_LOG_LINES - 1)), next]
+          : [...prev, next];
+      });
     } finally {
       setIsRunningMaint(false);
     }
   };
-
-  const cardClass = isLight
-    ? "border-slate-200 bg-white"
-    : "border-slate-800/90 bg-slate-900/60";
-
-  const subTileClass = isLight
-    ? "border-slate-200/80 bg-slate-50/80"
-    : "border-slate-800 bg-slate-950/50";
 
   const overall = diskHealth ? aggregateStatus(diskHealth.drives) : "unknown";
 
   const renderStatusPill = (status: HealthStatus) => {
     if (status === "healthy") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-500 ring-1 ring-emerald-500/30">
-          <CheckCircle2 className="h-3.5 w-3.5" />
+        <Badge tone="safe">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
           {t.health.statusHealthy}
-        </span>
+        </Badge>
       );
     }
     if (status === "warning") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-500 ring-1 ring-amber-500/30">
-          <AlertTriangle className="h-3.5 w-3.5" />
+        <Badge tone="review">
+          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
           {t.health.statusWarning}
-        </span>
+        </Badge>
       );
     }
     if (status === "critical") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-500 ring-1 ring-rose-500/30">
-          <ShieldAlert className="h-3.5 w-3.5" />
+        <Badge tone="danger">
+          <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
           {t.health.statusCritical}
-        </span>
+        </Badge>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-500/15 px-3 py-1 text-xs font-semibold text-slate-400 ring-1 ring-slate-500/30">
-        <Info className="h-3.5 w-3.5" />
+      <Badge tone="neutral">
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
         {t.health.statusUnknown}
-      </span>
+      </Badge>
     );
   };
 
-  const bannerStyles: Record<HealthStatus, string> = {
-    healthy: "border-emerald-500/35 bg-emerald-500/10 text-emerald-500",
-    warning: "border-amber-500/40 bg-amber-500/10 text-amber-500",
-    critical: "border-rose-500/45 bg-rose-500/10 text-rose-500",
-    unknown: "border-sky-500/35 bg-sky-500/10 text-sky-400",
-  };
+  const bannerToneMap = {
+    healthy: "safe",
+    warning: "review",
+    critical: "danger",
+    unknown: "info",
+  } as const;
 
   const bannerText: Record<HealthStatus, string> = {
     healthy: t.health.overallHealthy,
@@ -162,120 +176,124 @@ export function DiskHealthPage() {
   };
 
   return (
-    <div className="space-y-6 pb-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{t.health.title}</h2>
-          <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            {t.health.subtitle}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          disabled={isLoadingHealth}
-          onClick={() => void loadDiskHealth()}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 disabled:opacity-50"
-        >
-          <RefreshCw className={`h-4 w-4 ${isLoadingHealth ? "animate-spin" : ""}`} />
-          {isLoadingHealth ? t.health.checking : t.health.refreshBtn}
-        </button>
-      </div>
+    <div className="space-y-5 pb-4">
+      <PageHeader
+        title={t.health.title}
+        subtitle={t.health.subtitle}
+        actions={
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={isLoadingHealth}
+            onClick={() => void loadDiskHealth()}
+          >
+            <RefreshCw
+              className={cn("h-4 w-4", isLoadingHealth && "animate-spin")}
+              aria-hidden="true"
+            />
+            {isLoadingHealth ? t.health.checking : t.health.refreshBtn}
+          </Button>
+        }
+      />
 
       {isLoadingHealth && !diskHealth ? (
-        <div
-          className={`flex flex-col items-center justify-center rounded-2xl border p-14 text-center ${cardClass}`}
-        >
-          <Loader2 className="h-8 w-8 animate-spin text-emerald-500" />
-          <p className="mt-3 text-sm font-medium text-slate-400">{t.health.checking}</p>
+        <div className="flex flex-col items-center justify-center rounded-xl border border-border-subtle bg-surface-card p-12 text-center shadow-card">
+          <Loader2 className="h-7 w-7 animate-spin text-accent-fg" aria-hidden="true" />
+          <p className="mt-3 text-[13px] font-medium text-fg-secondary">{t.health.checking}</p>
         </div>
       ) : diskHealth ? (
         <>
-          {/* Overall Status Banner */}
-          <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 ${bannerStyles[overall]}`}
-          >
-            <div className="flex items-center gap-3">
-              {overall === "critical" ? (
-                <ShieldAlert className="h-6 w-6 shrink-0" />
+          <Banner
+            tone={bannerToneMap[overall]}
+            icon={
+              overall === "critical" ? (
+                <ShieldAlert className="h-5 w-5" aria-hidden="true" />
               ) : overall === "warning" ? (
-                <AlertTriangle className="h-6 w-6 shrink-0" />
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
               ) : overall === "healthy" ? (
-                <ShieldCheck className="h-6 w-6 shrink-0" />
+                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
               ) : (
-                <Activity className="h-6 w-6 shrink-0" />
-              )}
-              <div>
-                <p className="text-sm font-bold">{bannerText[overall]}</p>
-                <p className="text-xs opacity-80">
-                  {t.health.lastChecked}: {formatTimestamp(diskHealth.checkedAt)}
-                </p>
-              </div>
-            </div>
-
-            <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-mono text-[11px] font-semibold">
-              {diskHealth.isElevated ? t.health.elevatedBadge : t.health.nativeBadge}
-            </span>
-          </div>
+                <Activity className="h-5 w-5" aria-hidden="true" />
+              )
+            }
+            title={bannerText[overall]}
+            description={`${t.health.lastChecked}: ${formatTimestamp(diskHealth.checkedAt)}`}
+            action={
+              <Badge tone="accent" shape="tag" mono>
+                {diskHealth.isElevated ? t.health.elevatedBadge : t.health.nativeBadge}
+              </Badge>
+            }
+          />
 
           {/* Physical Drives Section */}
-          <section className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <section className="space-y-2.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
               {t.health.physicalDrives} ({diskHealth.drives.length})
             </h3>
 
             {diskHealth.drives.length === 0 ? (
-              <div className={`rounded-2xl border p-6 text-sm text-slate-400 ${cardClass}`}>
+              <div className="rounded-xl border border-border-subtle bg-surface-card p-6 text-[13px] text-fg-secondary shadow-card">
                 {t.health.noPhysicalDrives}
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                {diskHealth.drives.map((drive) => {
+                {diskHealth.drives.map((drive, idx) => {
+                  const isLoneLast =
+                    idx === diskHealth.drives.length - 1 && diskHealth.drives.length % 2 === 1;
                   const lifeRemaining =
                     drive.wearPercent !== null ? Math.max(0, 100 - drive.wearPercent) : null;
+
                   const tempColor =
                     drive.temperatureC === null
-                      ? "text-slate-400"
+                      ? "text-fg-muted"
                       : drive.temperatureC >= 65
-                      ? "text-rose-500"
+                      ? "text-risk-danger-fg"
                       : drive.temperatureC >= 50
-                      ? "text-amber-500"
-                      : "text-emerald-500";
+                      ? "text-risk-review-fg"
+                      : "text-safe-fg";
 
-                  const lifeBarColor =
+                  const lifeBarTone =
                     lifeRemaining === null
-                      ? "bg-slate-600"
+                      ? "safe"
                       : lifeRemaining <= 15
-                      ? "bg-rose-500"
+                      ? "danger"
                       : lifeRemaining <= 40
-                      ? "bg-amber-500"
-                      : "bg-emerald-500";
+                      ? "review"
+                      : "safe";
 
                   return (
-                    <div key={drive.id} className={`space-y-4 rounded-2xl border p-5 ${cardClass}`}>
+                    <div
+                      key={drive.id}
+                      className={cn(
+                        "space-y-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card",
+                        isLoneLast && "xl:col-span-2"
+                      )}
+                    >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex min-w-0 items-start gap-3">
-                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
-                            <HardDrive className="h-6 w-6" />
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent-fg">
+                            <HardDrive className="h-5 w-5" aria-hidden="true" />
                           </div>
                           <div className="min-w-0">
-                            <h4 className="truncate text-base font-bold">{drive.model}</h4>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
-                              <span className="rounded-md bg-sky-500/15 px-2 py-0.5 font-semibold text-sky-400">
+                            <h4 className="truncate text-[15px] font-bold text-fg-primary">
+                              {drive.model}
+                            </h4>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <Badge tone="info" shape="tag">
                                 {drive.mediaType}
-                              </span>
+                              </Badge>
                               {drive.busType === "USB" && (
-                                <span className="rounded-md bg-violet-500/15 px-2 py-0.5 font-semibold text-violet-400">
+                                <Badge tone="violet" shape="tag">
                                   {t.health.externalDrive}
-                                </span>
+                                </Badge>
                               )}
                               {drive.busType && drive.busType !== drive.mediaType && (
-                                <span className="rounded-md bg-slate-800/70 px-2 py-0.5 font-medium text-slate-300">
+                                <Badge tone="neutral" shape="tag">
                                   {drive.busType}
-                                </span>
+                                </Badge>
                               )}
                               {drive.sizeBytes > 0 && (
-                                <span className="font-semibold text-slate-400">
+                                <span className="text-[11.5px] font-semibold tabular-nums text-fg-secondary">
                                   • {formatBytes(drive.sizeBytes)}
                                 </span>
                               )}
@@ -288,79 +306,73 @@ export function DiskHealthPage() {
 
                       {/* 4 Telemetry Mini-Tiles */}
                       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                        {/* Temperature */}
-                        <div className={`rounded-xl border p-3 ${subTileClass}`}>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                            <Thermometer className="h-3.5 w-3.5" />
+                        <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+                            <Thermometer className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{t.health.temperature}</span>
                           </div>
-                          <p className={`mt-1.5 text-base font-bold tabular-nums ${tempColor}`}>
+                          <p className={cn("mt-1.5 text-base font-bold tabular-nums", tempColor)}>
                             {drive.temperatureC !== null
                               ? `${drive.temperatureC} °C`
                               : t.health.unavailable}
                           </p>
                         </div>
 
-                        {/* SSD Wear / Life Remaining */}
-                        <div className={`rounded-xl border p-3 ${subTileClass}`}>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                            <Gauge className="h-3.5 w-3.5" />
+                        <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+                            <Gauge className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{t.health.wearRemaining}</span>
                           </div>
                           {lifeRemaining !== null ? (
-                            <div className="mt-1.5 space-y-1">
-                              <p className="text-base font-bold tabular-nums">{lifeRemaining}%</p>
-                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800/60">
-                                <div
-                                  className={`h-full rounded-full ${lifeBarColor}`}
-                                  style={{ width: `${lifeRemaining}%` }}
-                                />
-                              </div>
+                            <div className="mt-1.5 space-y-1.5">
+                              <p className="text-base font-bold tabular-nums text-fg-primary">
+                                {lifeRemaining}%
+                              </p>
+                              <ProgressBar percent={lifeRemaining} tone={lifeBarTone} size="sm" />
                             </div>
                           ) : (
-                            <p className="mt-1.5 text-base font-bold text-slate-400">
+                            <p className="mt-1.5 text-base font-bold text-fg-muted">
                               {t.health.unavailable}
                             </p>
                           )}
                         </div>
 
-                        {/* Power-on hours */}
-                        <div className={`rounded-xl border p-3 ${subTileClass}`}>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                            <Clock className="h-3.5 w-3.5" />
+                        <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{t.health.powerOnHours}</span>
                           </div>
                           {drive.powerOnHours !== null ? (
                             <div className="mt-1.5">
-                              <p className="text-base font-bold tabular-nums">
+                              <p className="text-base font-bold tabular-nums text-fg-primary">
                                 {drive.powerOnHours.toLocaleString()} {t.health.hoursUnit}
                               </p>
-                              <p className="text-[10px] text-slate-400">
+                              <p className="text-[11px] tabular-nums text-fg-muted">
                                 ~{Math.round(drive.powerOnHours / 24).toLocaleString()}{" "}
                                 {t.health.daysApprox}
                               </p>
                             </div>
                           ) : (
-                            <p className="mt-1.5 text-base font-bold text-slate-400">
+                            <p className="mt-1.5 text-base font-bold text-fg-muted">
                               {t.health.unavailable}
                             </p>
                           )}
                         </div>
 
-                        {/* S.M.A.R.T. Raw & Errors */}
-                        <div className={`rounded-xl border p-3 ${subTileClass}`}>
-                          <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                            <Cpu className="h-3.5 w-3.5" />
+                        <div className="rounded-lg border border-border-subtle bg-surface-subtle p-3">
+                          <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+                            <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>{t.health.smartStatus}</span>
                           </div>
-                          <p className="mt-1.5 truncate text-sm font-bold">
+                          <p className="mt-1.5 truncate text-sm font-bold text-fg-primary">
                             {drive.smartStatusRaw}
                           </p>
                           {drive.readErrors !== null && (
                             <p
-                              className={`text-[10px] font-medium ${
-                                drive.readErrors > 0 ? "text-rose-400" : "text-slate-400"
-                              }`}
+                              className={cn(
+                                "text-[11px] font-medium tabular-nums",
+                                drive.readErrors > 0 ? "text-risk-danger-fg" : "text-fg-muted"
+                              )}
                             >
                               {t.health.mediaErrors}: {drive.readErrors.toLocaleString()}
                             </p>
@@ -368,13 +380,15 @@ export function DiskHealthPage() {
                         </div>
                       </div>
 
-                      {/* Metadata footer */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/40 pt-3 text-[11px] text-slate-400">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-[11.5px] text-fg-muted">
                         <span className="font-mono">
                           {drive.serialNumber ? `${t.health.serial}: ${drive.serialNumber}` : ""}
                         </span>
                         <span>
-                          {t.health.source}: <strong>{drive.source}</strong>
+                          {t.health.source}:{" "}
+                          <strong className="font-semibold text-fg-secondary">
+                            {drive.source}
+                          </strong>
                         </span>
                       </div>
                     </div>
@@ -384,66 +398,45 @@ export function DiskHealthPage() {
             )}
           </section>
 
-          {/* Native OS elevation notice (zero third-party tools) */}
           {diskHealth.elevatedHint && (
-            <div
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-xs ${
-                isLight
-                  ? "border-amber-200 bg-amber-50 text-amber-950"
-                  : "border-amber-500/35 bg-amber-500/10 text-amber-200"
-              }`}
-            >
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-                <div className="space-y-1">
-                  <p className="font-semibold">{t.health.elevatedNoticeTitle}</p>
-                  <p className="opacity-85">
-                    {diskHealth.elevatedHint === "elevate_linux"
-                      ? t.health.elevatedNoticeLinux
-                      : t.health.elevatedNoticeVi}
-                  </p>
-                </div>
-              </div>
-              {diskHealth.elevatedHint === "elevate_windows" && (
-                <button
-                  type="button"
-                  onClick={() => void relaunchAsAdmin()}
-                  className="shrink-0 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-amber-400"
-                >
-                  {t.health.relaunchAdminBtn}
-                </button>
-              )}
-            </div>
+            <Banner
+              tone="review"
+              icon={<ShieldAlert className="h-4.5 w-4.5" aria-hidden="true" />}
+              title={t.health.elevatedNoticeTitle}
+              description={
+                diskHealth.elevatedHint === "elevate_linux"
+                  ? t.health.elevatedNoticeLinux
+                  : t.health.elevatedNoticeVi
+              }
+              action={
+                diskHealth.elevatedHint === "elevate_windows" ? (
+                  <Button variant="warning" size="sm" onClick={() => void relaunchAsAdmin()}>
+                    {t.health.relaunchAdminBtn}
+                  </Button>
+                ) : undefined
+              }
+            />
           )}
 
-          {/* Disk Check, Repair & SSD TRIM Maintenance Section */}
-          <section className={`space-y-4 rounded-2xl border p-5 ${cardClass}`}>
+          {/* Disk Maintenance Section */}
+          <section className="space-y-4 rounded-xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
             <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
-                <Wrench className="h-5 w-5" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent-fg">
+                <Wrench className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
               <div>
-                <h3 className="text-sm font-bold">{t.health.maintTitle}</h3>
-                <p className={`text-xs ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-                  {t.health.maintSubtitle}
-                </p>
+                <h3 className="text-sm font-bold text-fg-primary">{t.health.maintTitle}</h3>
+                <p className="mt-0.5 text-xs text-fg-secondary">{t.health.maintSubtitle}</p>
               </div>
             </div>
 
-            <div
-              className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[11px] ${
-                isLight
-                  ? "border-slate-200 bg-slate-50 text-slate-600"
-                  : "border-slate-800 bg-slate-950/60 text-slate-400"
-              }`}
-            >
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <div className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs text-fg-secondary">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info-fg" aria-hidden="true" />
               <span>{t.health.maintHonesty}</span>
             </div>
 
-            {/* Volume Selector Pills */}
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-slate-400">{t.health.selectVolume}</p>
+              <p className="text-xs font-semibold text-fg-secondary">{t.health.selectVolume}</p>
               <div className="flex flex-wrap gap-2">
                 {diskHealth.volumes.map((vol) => {
                   const active = selectedVolume === vol.mountPoint;
@@ -456,40 +449,34 @@ export function DiskHealthPage() {
                         setSelectedVolume(vol.mountPoint);
                         setConfirmRepair(false);
                       }}
-                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all ${
+                      className={cn(
+                        "inline-flex h-8 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors duration-120 disabled:opacity-50",
                         active
-                          ? "border-emerald-500 bg-emerald-500/15 text-emerald-500"
-                          : isLight
-                          ? "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                          : "border-slate-700/80 bg-slate-950/60 text-slate-300 hover:border-slate-600"
-                      }`}
+                          ? "border-accent-border bg-accent-soft text-accent-fg"
+                          : "border-border-default bg-surface-subtle text-fg-secondary hover:border-border-strong hover:bg-surface-hover hover:text-fg-primary"
+                      )}
                     >
-                      <HardDrive className="h-3.5 w-3.5" />
+                      <HardDrive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span className="font-semibold">{vol.mountPoint}</span>
-                      {vol.name && <span className="text-slate-400">({vol.name})</span>}
+                      {vol.name && <span className="text-fg-muted">({vol.name})</span>}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* 3 Maintenance Action Buttons */}
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <button
                 type="button"
                 disabled={!selectedVolume || isRunningMaint}
                 onClick={() => void executeMaintenance("verify")}
-                className={`rounded-xl border p-4 text-left transition-all disabled:opacity-50 ${
-                  isLight
-                    ? "border-slate-200 bg-slate-50/70 hover:border-emerald-500/60 hover:bg-white"
-                    : "border-slate-800 bg-slate-950/50 hover:border-emerald-500/50 hover:bg-slate-800/50"
-                }`}
+                className="rounded-xl border border-border-subtle bg-surface-subtle/60 p-3.5 text-left transition-colors duration-120 hover:border-accent-border hover:bg-surface-hover/60 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <div className="flex items-center gap-2 text-emerald-500">
-                  <ShieldCheck className="h-4 w-4" />
+                <div className="flex items-center gap-2 text-accent-fg">
+                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="text-xs font-bold">{t.health.verifyTitle}</span>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-fg-secondary">
                   {verifyDesc}
                 </p>
               </button>
@@ -498,19 +485,18 @@ export function DiskHealthPage() {
                 type="button"
                 disabled={!selectedVolume || isRunningMaint}
                 onClick={() => setConfirmRepair(true)}
-                className={`rounded-xl border p-4 text-left transition-all disabled:opacity-50 ${
+                className={cn(
+                  "rounded-xl border p-3.5 text-left transition-colors duration-120 disabled:cursor-not-allowed disabled:opacity-50",
                   confirmRepair
-                    ? "border-amber-500 bg-amber-500/10"
-                    : isLight
-                    ? "border-slate-200 bg-slate-50/70 hover:border-amber-500/60 hover:bg-white"
-                    : "border-slate-800 bg-slate-950/50 hover:border-amber-500/50 hover:bg-slate-800/50"
-                }`}
+                    ? "border-risk-review-border bg-risk-review-soft"
+                    : "border-border-subtle bg-surface-subtle/60 hover:border-risk-review-border hover:bg-surface-hover/60"
+                )}
               >
-                <div className="flex items-center gap-2 text-amber-500">
-                  <Wrench className="h-4 w-4" />
+                <div className="flex items-center gap-2 text-risk-review-fg">
+                  <Wrench className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="text-xs font-bold">{t.health.repairTitle}</span>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-fg-secondary">
                   {repairDesc}
                 </p>
               </button>
@@ -519,72 +505,60 @@ export function DiskHealthPage() {
                 type="button"
                 disabled={!selectedVolume || isRunningMaint}
                 onClick={() => void executeMaintenance("trim")}
-                className={`rounded-xl border p-4 text-left transition-all disabled:opacity-50 ${
-                  isLight
-                    ? "border-slate-200 bg-slate-50/70 hover:border-sky-500/60 hover:bg-white"
-                    : "border-slate-800 bg-slate-950/50 hover:border-sky-500/50 hover:bg-slate-800/50"
-                }`}
+                className="rounded-xl border border-border-subtle bg-surface-subtle/60 p-3.5 text-left transition-colors duration-120 hover:border-info-border hover:bg-surface-hover/60 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <div className="flex items-center gap-2 text-sky-400">
-                  <Sparkles className="h-4 w-4" />
+                <div className="flex items-center gap-2 text-info-fg">
+                  <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="text-xs font-bold">{t.health.trimTitle}</span>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-[11.5px] leading-relaxed text-fg-secondary">
                   {trimDesc}
                 </p>
               </button>
             </div>
 
-            {/* Inline Confirmation for Repair / Bad-Sector Scan */}
             {confirmRepair && !isRunningMaint && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-amber-500/10 p-4 text-xs">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="font-bold text-amber-500">
-                    {t.health.confirmRepairTitle} {selectedVolume}
-                  </p>
-                  <p className={isLight ? "text-amber-900" : "text-amber-200/90"}>
-                    {t.health.confirmRepairDesc}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmRepair(false)}
-                    className="rounded-lg px-3 py-1.5 font-medium text-slate-400 hover:text-slate-200"
-                  >
-                    {t.health.cancel}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void executeMaintenance("repair")}
-                    className="rounded-lg bg-amber-500 px-3.5 py-1.5 font-bold text-slate-950 hover:bg-amber-400"
-                  >
-                    {t.health.confirmRun}
-                  </button>
-                </div>
-              </div>
+              <Banner
+                tone="review"
+                title={`${t.health.confirmRepairTitle} ${selectedVolume}`}
+                description={t.health.confirmRepairDesc}
+                action={
+                  <div className="flex items-center gap-2">
+                    <Button variant="ghost" size="sm" onClick={() => setConfirmRepair(false)}>
+                      {t.health.cancel}
+                    </Button>
+                    <Button
+                      variant="warning"
+                      size="sm"
+                      onClick={() => void executeMaintenance("repair")}
+                    >
+                      {t.health.confirmRun}
+                    </Button>
+                  </div>
+                }
+              />
             )}
 
-            {/* Live Console Output Viewer */}
             {(isRunningMaint || maintLogs.length > 0 || maintResult) && (
-              <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2 text-xs">
-                  <div className="flex items-center gap-2 font-semibold text-slate-300">
+              <div className="overflow-hidden rounded-xl border border-console-border bg-console-bg text-console-fg">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-console-border px-3.5 py-2 text-xs">
+                  <div className="flex items-center gap-2 font-semibold text-slate-200">
                     {isRunningMaint ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" aria-hidden="true" />
                     ) : (
-                      <Terminal className="h-3.5 w-3.5 text-emerald-500" />
+                      <Terminal className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
                     )}
                     <span>
                       {isRunningMaint ? t.health.runningMaint : t.health.outputLog}
                     </span>
                     {maintResult && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums",
                           maintResult.success
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-amber-500/15 text-amber-400"
-                        }`}
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-amber-500/20 text-amber-300"
+                        )}
                       >
                         {maintResult.success ? t.health.doneSuccess : t.health.doneWarning} •{" "}
                         {formatDuration(maintResult.durationMs)}
@@ -594,13 +568,9 @@ export function DiskHealthPage() {
 
                   <div className="flex items-center gap-2">
                     {maintResult?.requiresAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => void relaunchAsAdmin()}
-                        className="rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-amber-400"
-                      >
+                      <Button variant="warning" size="sm" onClick={() => void relaunchAsAdmin()}>
                         {t.health.relaunchAdminBtn}
-                      </button>
+                      </Button>
                     )}
                     {!isRunningMaint && (
                       <button
@@ -609,7 +579,7 @@ export function DiskHealthPage() {
                           setMaintLogs([]);
                           setMaintResult(null);
                         }}
-                        className="text-[11px] text-slate-400 hover:text-slate-200"
+                        className="rounded px-2 py-1 text-[11px] font-medium text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
                       >
                         {t.health.clearLog}
                       </button>
@@ -617,20 +587,21 @@ export function DiskHealthPage() {
                   </div>
                 </div>
 
-                <div className="max-h-52 space-y-1 overflow-y-auto p-3.5 font-mono text-[11px] leading-relaxed">
+                <div className="max-h-52 space-y-1 overflow-y-auto p-3.5 font-mono text-[11.5px] leading-relaxed">
                   {maintLogs.map((entry, idx) => (
                     <div
                       key={`${idx}-${entry.line.slice(0, 20)}`}
-                      className={entry.isError ? "text-amber-400" : "text-slate-300"}
+                      className={entry.isError ? "text-amber-300" : "text-slate-300"}
                     >
                       {entry.line}
                     </div>
                   ))}
                   {maintResult && (
                     <div
-                      className={`mt-2 border-t border-slate-800/80 pt-2 font-sans text-xs font-medium ${
-                        maintResult.success ? "text-emerald-400" : "text-amber-400"
-                      }`}
+                      className={cn(
+                        "mt-2 border-t border-console-border pt-2 font-sans text-xs font-medium",
+                        maintResult.success ? "text-emerald-300" : "text-amber-300"
+                      )}
                     >
                       {maintResult.summary}
                     </div>
@@ -641,61 +612,59 @@ export function DiskHealthPage() {
           </section>
 
           {/* Logical Volumes Table */}
-          <section className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+          <section className="space-y-2.5">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
               {t.health.volumesTitle} ({diskHealth.volumes.length})
             </h3>
-            <div className={`overflow-hidden rounded-2xl border ${cardClass}`}>
-              <div className="divide-y divide-slate-800/40">
+            <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-card shadow-card">
+              <div className="divide-y divide-border-subtle">
                 {diskHealth.volumes.map((vol) => {
                   const pct =
                     vol.totalBytes > 0
                       ? Math.min(100, Math.round((vol.usedBytes / vol.totalBytes) * 100))
                       : 0;
-                  const barColor =
-                    pct >= 90 ? "bg-rose-500" : pct >= 75 ? "bg-amber-500" : "bg-emerald-500";
+                  const barTone = pct >= 90 ? "danger" : pct >= 75 ? "review" : "accent";
                   return (
                     <div
                       key={vol.mountPoint}
-                      className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 text-xs"
                     >
                       <div className="flex min-w-[180px] items-center gap-3">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
-                          <HardDrive className="h-4 w-4" />
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-accent-border bg-accent-soft text-accent-fg">
+                          <HardDrive className="h-4 w-4" aria-hidden="true" />
                         </div>
                         <div>
-                          <p className="font-semibold">
-                            {vol.mountPoint} {vol.name ? `(${vol.name})` : ""}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-fg-primary">
+                              {vol.mountPoint} {vol.name ? `(${vol.name})` : ""}
+                            </span>
                             {vol.isRemovable && (
-                              <span className="ml-2 rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-400">
+                              <Badge tone="violet" shape="tag">
                                 {t.health.externalDrive}
-                              </span>
+                              </Badge>
                             )}
-                          </p>
-                          <p className="text-[11px] text-slate-400">
+                          </div>
+                          <p className="text-[11.5px] text-fg-muted">
                             {vol.kind} • {vol.fileSystem || "FS"}
                           </p>
                         </div>
                       </div>
 
                       <div className="flex min-w-[200px] flex-1 items-center gap-3">
-                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-800/50">
-                          <div
-                            className={`h-full rounded-full ${barColor}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span className="w-10 text-right font-bold tabular-nums">{pct}%</span>
+                        <ProgressBar percent={pct} tone={barTone} className="flex-1" />
+                        <span className="w-10 text-right font-bold tabular-nums text-fg-primary">
+                          {pct}%
+                        </span>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-4 tabular-nums">
-                        <span className="text-slate-400">
+                        <span className="text-fg-secondary">
                           {formatBytes(vol.usedBytes)} /{" "}
-                          <strong className={isLight ? "text-slate-900" : "text-slate-200"}>
+                          <strong className="font-semibold text-fg-primary">
                             {formatBytes(vol.totalBytes)}
                           </strong>
                         </span>
-                        <span className="font-semibold text-emerald-500">
+                        <span className="font-semibold text-safe-fg">
                           {t.dashboard.free}: {formatBytes(vol.availableBytes)}
                         </span>
                       </div>

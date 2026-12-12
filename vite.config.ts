@@ -12,6 +12,13 @@ export default defineConfig(() => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    target: "es2022",
+    minify: "esbuild",
+    cssMinify: true,
+    sourcemap: false,
+    reportCompressedSize: false,
+  },
   clearScreen: false,
   server: {
     port: 1420,

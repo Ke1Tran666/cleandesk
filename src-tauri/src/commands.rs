@@ -1,3 +1,4 @@
+use crate::memory;
 use crate::permissions::{build_platform_info, open_fda_settings, spawn_elevated_self};
 use crate::AppState;
 use cleaner_core::{
@@ -7,9 +8,35 @@ use cleaner_core::{
     DiskMaintenanceAction, DiskMaintenanceResult, DuplicateScanSummary, MaintenanceLogEvent,
     PlatformInfo, ProgressEvent, ScanScope, ScanSummary, StorageAnalysisSummary,
 };
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::Arc;
 use tauri::ipc::Channel;
 use tauri::State;
+
+/// Tracks an active background operation and trims working-set memory once it completes.
+struct ActiveTaskGuard {
+    active_tasks: Arc<AtomicUsize>,
+    browser_pid: Arc<AtomicU32>,
+}
+
+impl ActiveTaskGuard {
+    fn acquire(state: &State<'_, AppState>) -> Self {
+        state.active_tasks.fetch_add(1, Ordering::Relaxed);
+        Self {
+            active_tasks: Arc::clone(&state.active_tasks),
+            browser_pid: Arc::clone(&state.webview_browser_pid),
+        }
+    }
+}
+
+impl Drop for ActiveTaskGuard {
+    fn drop(&mut self) {
+        if self.active_tasks.fetch_sub(1, Ordering::Relaxed) == 1 {
+            let pid = self.browser_pid.load(Ordering::Relaxed);
+            memory::trim_app_memory(pid);
+        }
+    }
+}
 
 #[tauri::command]
 pub fn get_platform_info() -> PlatformInfo {
@@ -22,8 +49,9 @@ pub fn get_disks() -> Vec<DiskInfo> {
 }
 
 #[tauri::command]
-pub async fn get_disk_health() -> Result<DiskHealthReport, String> {
-    tokio::task::spawn_blocking(collect_disk_health)
+pub async fn get_disk_health(state: State<'_, AppState>) -> Result<DiskHealthReport, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    tauri::async_runtime::spawn_blocking(collect_disk_health)
         .await
         .map_err(|e| format!("Disk health task panicked: {e}"))
 }
@@ -33,8 +61,10 @@ pub async fn run_disk_maintenance_cmd(
     mount_point: String,
     action: DiskMaintenanceAction,
     on_log: Channel<MaintenanceLogEvent>,
+    state: State<'_, AppState>,
 ) -> Result<DiskMaintenanceResult, String> {
-    tokio::task::spawn_blocking(move || {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    tauri::async_runtime::spawn_blocking(move || {
         run_disk_maintenance(&mount_point, action, move |ev| {
             let _ = on_log.send(ev);
         })
@@ -64,11 +94,12 @@ pub async fn start_scan(
     on_progress: Channel<ProgressEvent>,
     state: State<'_, AppState>,
 ) -> Result<ScanSummary, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
     let cancel = state.cancel_flag.clone();
     cancel.store(false, Ordering::Relaxed);
     let config = load_config();
 
-    tokio::task::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         run_scan(scope, &config, &cancel, move |event| {
             let _ = on_progress.send(event);
         })
@@ -84,11 +115,12 @@ pub async fn start_duplicate_scan(
     on_progress: Channel<ProgressEvent>,
     state: State<'_, AppState>,
 ) -> Result<DuplicateScanSummary, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
     let cancel = state.cancel_flag.clone();
     cancel.store(false, Ordering::Relaxed);
     let config = load_config();
 
-    tokio::task::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         run_duplicate_scan(&roots, min_size_bytes, &config, &cancel, move |event| {
             let _ = on_progress.send(event);
         })
@@ -105,10 +137,11 @@ pub async fn start_storage_analysis(
     on_progress: Channel<ProgressEvent>,
     state: State<'_, AppState>,
 ) -> Result<StorageAnalysisSummary, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
     let cancel = state.cancel_flag.clone();
     cancel.store(false, Ordering::Relaxed);
 
-    tokio::task::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         run_storage_analysis(
             &root_path,
             large_file_min_bytes,
@@ -131,11 +164,12 @@ pub async fn start_clean(
     on_progress: Channel<ProgressEvent>,
     state: State<'_, AppState>,
 ) -> Result<CleanReport, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
     let cancel = state.cancel_flag.clone();
     cancel.store(false, Ordering::Relaxed);
     let config = load_config();
 
-    tokio::task::spawn_blocking(move || {
+    tauri::async_runtime::spawn_blocking(move || {
         clean_targets(
             &targets,
             mode,

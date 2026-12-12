@@ -1,12 +1,283 @@
 @import "tailwindcss";
 
+/* ==========================================================================
+   CleanDesk Calm Design System — Apple Settings / Notion + Violet-Blue Aura
+   ========================================================================== */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Calm Dark Surfaces (subtle violet-slate warmth, minimal visual noise) */
+  --surface-canvas: #0e1017;
+  --surface-sidebar: #131520;
+  --surface-card: #181b28;
+  --surface-elevated: #1e2233;
+  --surface-subtle: #202436;
+  --surface-hover: #272c42;
+  --surface-overlay: rgba(8, 10, 18, 0.72);
+  --track-bg: #262b40;
+
+  /* Foreground (WCAG AA/AAA) */
+  --fg-primary: #f4f5fa;
+  --fg-secondary: #a8afc7;
+  --fg-muted: #848ca8;
+
+  /* Ultra-light hairlines (Apple/Notion calm) */
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-default: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.22);
+
+  /* Brand Violet-Blue Accent */
+  --brand-gradient: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #8b5cf6 0%, #60a5fa 100%);
+  --hero-aura: radial-gradient(
+    ellipse 85% 95% at 0% 0%,
+    rgba(124, 58, 237, 0.22) 0%,
+    rgba(59, 130, 246, 0.1) 48%,
+    transparent 78%
+  );
+
+  --accent-solid: #7c3aed;
+  --accent-solid-hover: #8b5cf6;
+  --accent-on-solid: #ffffff;
+  --accent-fg: #a78bfa;
+  --accent-soft: rgba(139, 92, 246, 0.15);
+  --accent-soft-hover: rgba(139, 92, 246, 0.24);
+  --accent-border: rgba(167, 139, 250, 0.3);
+
+  /* Safe / Success (Emerald) */
+  --safe-solid: #10b981;
+  --safe-fg: #34d399;
+  --safe-soft: rgba(16, 185, 129, 0.14);
+  --safe-border: rgba(52, 211, 153, 0.28);
+
+  /* Semantic Risk / Status */
+  --risk-review-solid: #f59e0b;
+  --risk-review-solid-hover: #fbbf24;
+  --risk-review-on-solid: #1c1002;
+  --risk-review-fg: #fbbf24;
+  --risk-review-soft: rgba(245, 158, 11, 0.14);
+  --risk-review-border: rgba(251, 191, 36, 0.3);
+
+  --risk-danger-solid: #e11d48;
+  --risk-danger-solid-hover: #f43f5e;
+  --risk-danger-on-solid: #ffffff;
+  --risk-danger-fg: #fb7185;
+  --risk-danger-soft: rgba(244, 63, 94, 0.14);
+  --risk-danger-border: rgba(251, 113, 133, 0.3);
+
+  --info-fg: #60a5fa;
+  --info-soft: rgba(59, 130, 246, 0.15);
+  --info-border: rgba(96, 165, 250, 0.3);
+
+  --violet-fg: #c084fc;
+  --violet-soft: rgba(168, 85, 247, 0.15);
+  --violet-border: rgba(192, 132, 252, 0.3);
+
+  /* Focus & Soft Elevation */
+  --focus-ring: #a78bfa;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-cta: 0 6px 20px -4px rgba(124, 58, 237, 0.45);
+
+  /* Console */
+  --console-bg: #0b0d14;
+  --console-border: rgba(255, 255, 255, 0.08);
+  --console-fg: #cbd5e1;
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(168, 175, 199, 0.2);
+  --scrollbar-thumb-hover: rgba(168, 175, 199, 0.38);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Calm Light Surfaces (Apple Settings / Notion clean white & airy neutral) */
+  --surface-canvas: #f7f8fc;
+  --surface-sidebar: #f1f3f9;
+  --surface-card: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #f3f5fa;
+  --surface-hover: #ebeef7;
+  --surface-overlay: rgba(15, 23, 42, 0.36);
+  --track-bg: #e5e8f2;
+
+  /* Foreground (WCAG AA >= 4.7:1) */
+  --fg-primary: #141726;
+  --fg-secondary: #4e556e;
+  --fg-muted: #666e88;
+
+  /* Subtle Apple-like borders */
+  --border-subtle: rgba(20, 23, 38, 0.07);
+  --border-default: rgba(20, 23, 38, 0.13);
+  --border-strong: rgba(20, 23, 38, 0.24);
+
+  /* Brand Violet-Blue Accent (WCAG AA >= 5.0:1 with white text) */
+  --brand-gradient: linear-gradient(135deg, #6d28d9 0%, #2563eb 100%);
+  --brand-gradient-hover: linear-gradient(135deg, #5b21b6 0%, #1d4ed8 100%);
+  --hero-aura: radial-gradient(
+    ellipse 85% 95% at 0% 0%,
+    rgba(109, 40, 217, 0.1) 0%,
+    rgba(37, 99, 235, 0.06) 48%,
+    transparent 78%
+  );
+
+  --accent-solid: #6d28d9;
+  --accent-solid-hover: #5b21b6;
+  --accent-on-solid: #ffffff;
+  --accent-fg: #5b21b6;
+  --accent-soft: rgba(109, 40, 217, 0.08);
+  --accent-soft-hover: rgba(109, 40, 217, 0.14);
+  --accent-border: rgba(109, 40, 217, 0.22);
+
+  /* Safe / Success (Deep Forest Emerald — WCAG AA >= 5.3:1) */
+  --safe-solid: #047857;
+  --safe-fg: #047857;
+  --safe-soft: #ecfdf5;
+  --safe-border: #a7f3d0;
+
+  /* Semantic Risk / Status */
+  --risk-review-solid: #b45309;
+  --risk-review-solid-hover: #92400e;
+  --risk-review-on-solid: #ffffff;
+  --risk-review-fg: #b45309;
+  --risk-review-soft: #fffbeb;
+  --risk-review-border: #fde68a;
+
+  --risk-danger-solid: #be123c;
+  --risk-danger-solid-hover: #9f1239;
+  --risk-danger-on-solid: #ffffff;
+  --risk-danger-fg: #be123c;
+  --risk-danger-soft: #fff1f2;
+  --risk-danger-border: #fecdd3;
+
+  --info-fg: #1d4ed8;
+  --info-soft: #eff6ff;
+  --info-border: #bfdbfe;
+
+  --violet-fg: #6d28d9;
+  --violet-soft: #f5f3ff;
+  --violet-border: #ddd6fe;
+
+  /* Focus & Soft Elevation */
+  --focus-ring: #6d28d9;
+  --shadow-card: 0 1px 2px rgba(20, 23, 38, 0.04), 0 4px 14px rgba(20, 23, 38, 0.025);
+  --shadow-popover: 0 14px 36px rgba(20, 23, 38, 0.12);
+  --shadow-cta: 0 6px 18px -4px rgba(109, 40, 217, 0.35);
+
+  /* Console */
+  --console-bg: #11131d;
+  --console-border: rgba(20, 23, 38, 0.14);
+  --console-fg: #e2e8f0;
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(78, 85, 110, 0.22);
+  --scrollbar-thumb-hover: rgba(78, 85, 110, 0.4);
+}
+
+@theme inline {
+  --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-surface-canvas: var(--surface-canvas);
+  --color-surface-sidebar: var(--surface-sidebar);
+  --color-surface-card: var(--surface-card);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-overlay: var(--surface-overlay);
+  --color-track: var(--track-bg);
+
+  --color-fg-primary: var(--fg-primary);
+  --color-fg-secondary: var(--fg-secondary);
+  --color-fg-muted: var(--fg-muted);
+
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-solid-hover: var(--accent-solid-hover);
+  --color-accent-on-solid: var(--accent-on-solid);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-hover: var(--accent-soft-hover);
+  --color-accent-border: var(--accent-border);
+
+  --color-safe-solid: var(--safe-solid);
+  --color-safe-fg: var(--safe-fg);
+  --color-safe-soft: var(--safe-soft);
+  --color-safe-border: var(--safe-border);
+
+  --color-risk-review-solid: var(--risk-review-solid);
+  --color-risk-review-solid-hover: var(--risk-review-solid-hover);
+  --color-risk-review-on-solid: var(--risk-review-on-solid);
+  --color-risk-review-fg: var(--risk-review-fg);
+  --color-risk-review-soft: var(--risk-review-soft);
+  --color-risk-review-border: var(--risk-review-border);
+
+  --color-risk-danger-solid: var(--risk-danger-solid);
+  --color-risk-danger-solid-hover: var(--risk-danger-solid-hover);
+  --color-risk-danger-on-solid: var(--risk-danger-on-solid);
+  --color-risk-danger-fg: var(--risk-danger-fg);
+  --color-risk-danger-soft: var(--risk-danger-soft);
+  --color-risk-danger-border: var(--risk-danger-border);
+
+  --color-info-fg: var(--info-fg);
+  --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
+
+  --color-violet-fg: var(--violet-fg);
+  --color-violet-soft: var(--violet-soft);
+  --color-violet-border: var(--violet-border);
+
+  --color-focus-ring: var(--focus-ring);
+
+  --color-console-bg: var(--console-bg);
+  --color-console-border: var(--console-border);
+  --color-console-fg: var(--console-fg);
+
+  --shadow-card: var(--shadow-card);
+  --shadow-popover: var(--shadow-popover);
+  --shadow-cta: var(--shadow-cta);
+}
+
+.bg-brand-gradient {
+  background-image: var(--brand-gradient);
+}
+
+.bg-brand-gradient:hover:not(:disabled) {
+  background-image: var(--brand-gradient-hover);
+}
+
+.bg-hero-aura {
+  background-image: var(--hero-aura);
+}
+
 @layer base {
   html,
   body,
   #root {
     height: 100%;
     overflow: hidden;
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--font-sans);
+    background-color: var(--surface-canvas);
+    color: var(--fg-primary);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="switch"],
+  [role="checkbox"]:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }
 
@@ -20,10 +291,21 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: var(--scrollbar-thumb-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

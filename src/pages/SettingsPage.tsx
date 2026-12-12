@@ -1,27 +1,46 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   BookOpen,
   Check,
   ChevronRight,
   FileText,
   FolderPlus,
+  Monitor,
+  Moon,
   RefreshCw,
   Scale,
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   Trash2,
 } from "lucide-react";
-import { PolicyModal } from "@/components/PolicyModal";
+import { PageHeader } from "@/components/patterns/PageShell";
+import { Button, IconButton } from "@/components/ui/Button";
 import { policyDocuments, type PolicyTab } from "@/i18n/policies";
 import { translations } from "@/i18n/translations";
+import { cn } from "@/lib/cn";
 import { checkForAppUpdate, pickFolder } from "@/lib/tauri";
 import { useCleanerStore } from "@/stores/useCleanerStore";
+import type { ThemePreference } from "@/types/cleaner";
+
+const PolicyModal = lazy(() =>
+  import("@/components/PolicyModal").then((m) => ({ default: m.PolicyModal }))
+);
 
 export function SettingsPage() {
-  const { config, saveAppConfig, platform } = useCleanerStore();
+  const { uiMode, setUiMode, config, saveAppConfig, platform } = useCleanerStore(
+    useShallow((s) => ({
+      uiMode: s.uiMode,
+      setUiMode: s.setUiMode,
+      config: s.config,
+      saveAppConfig: s.saveAppConfig,
+      platform: s.platform,
+    }))
+  );
   const t = translations[config.language];
-  const isLight = config.theme === "light";
+  const isAdvanced = uiMode === "advanced";
 
   const [staleDays, setStaleDays] = useState(config.staleArtifactDays);
   const [maxDepth, setMaxDepth] = useState(config.maxProjectScanDepth);
@@ -30,10 +49,6 @@ export function SettingsPage() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [openPolicy, setOpenPolicy] = useState<PolicyTab | null>(null);
   const policies = policyDocuments[config.language];
-
-  const cardClass = isLight
-    ? "border-slate-200 bg-white"
-    : "border-slate-800/90 bg-slate-900/60";
 
   const handleAddProjectRoot = async () => {
     const folder = await pickFolder();
@@ -87,177 +102,309 @@ export function SettingsPage() {
     );
   };
 
+  const themeOptions: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
+    { value: "light", label: t.common.themeLight, icon: Sun },
+    { value: "dark", label: t.common.themeDark, icon: Moon },
+    { value: "system", label: t.common.themeSystem, icon: Monitor },
+  ];
+
   return (
     <div className="space-y-6 pb-6">
-      <div>
-        <h2 className="text-2xl font-bold tracking-tight">{t.settings.title}</h2>
-        <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-          {t.settings.subtitle}
-        </p>
-      </div>
+      <PageHeader title={t.settings.title} subtitle={t.settings.subtitle} />
 
-      <section className={`space-y-3 rounded-2xl border p-5 ${cardClass}`}>
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">{t.settings.projectRoots}</h3>
-          <button
-            type="button"
-            onClick={() => void handleAddProjectRoot()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            {t.settings.addFolder}
-          </button>
+      {/* Apple Settings Style: Appearance & Experience Card */}
+      <section className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-card">
+        <div className="border-b border-border-subtle px-5 py-4">
+          <h3 className="text-[15px] font-semibold text-fg-primary">{t.common.appearanceTitle}</h3>
+          <p className="mt-0.5 text-[13px] text-fg-secondary">{t.common.appearanceDesc}</p>
         </div>
-        {config.projectRoots.length === 0 ? (
-          <p className="text-xs text-slate-400">{t.settings.emptyList}</p>
-        ) : (
-          <div className="space-y-1.5">
-            {config.projectRoots.map((root) => (
-              <div
-                key={root}
-                className="flex items-center justify-between gap-2 rounded-lg bg-slate-800/40 px-3 py-2 text-xs"
+
+        <div className="divide-y divide-border-subtle">
+          {/* Basic / Advanced Row */}
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-fg-primary">{t.common.modeSwitchLabel}</p>
+              <p className="mt-0.5 text-[13px] text-fg-secondary">
+                {isAdvanced ? t.common.modeAdvancedDesc : t.common.modeBasicDesc}
+              </p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label={t.common.modeSwitchLabel}
+              className="inline-flex shrink-0 gap-1 rounded-xl bg-surface-subtle p-1"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isAdvanced}
+                onClick={() => setUiMode("basic")}
+                className={cn(
+                  "rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-all",
+                  !isAdvanced
+                    ? "bg-surface-card text-fg-primary shadow-card"
+                    : "text-fg-secondary hover:text-fg-primary"
+                )}
               >
-                <span className="truncate font-mono">{root}</span>
-                <button
-                  type="button"
-                  onClick={() => void handleRemoveProjectRoot(root)}
-                  className="text-slate-400 hover:text-rose-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className={`space-y-3 rounded-2xl border p-5 ${cardClass}`}>
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold">{t.settings.whitelist}</h3>
-            <p className="text-xs text-slate-400">{t.settings.whitelistDesc}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleAddWhitelist()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            {t.settings.addFolder}
-          </button>
-        </div>
-        {config.whitelistPaths.length === 0 ? (
-          <p className="text-xs text-slate-400">{t.settings.emptyList}</p>
-        ) : (
-          <div className="space-y-1.5">
-            {config.whitelistPaths.map((p) => (
-              <div
-                key={p}
-                className="flex items-center justify-between gap-2 rounded-lg bg-slate-800/40 px-3 py-2 text-xs"
+                {t.common.modeBasic}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isAdvanced}
+                onClick={() => setUiMode("advanced")}
+                className={cn(
+                  "rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition-all",
+                  isAdvanced
+                    ? "bg-surface-card text-accent-fg shadow-card"
+                    : "text-fg-secondary hover:text-fg-primary"
+                )}
               >
-                <span className="truncate font-mono">{p}</span>
-                <button
-                  type="button"
-                  onClick={() => void handleRemoveWhitelist(p)}
-                  className="text-slate-400 hover:text-rose-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            ))}
+                {t.common.modeAdvanced}
+              </button>
+            </div>
           </div>
-        )}
+
+          {/* Theme Row */}
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+            <p className="text-sm font-medium text-fg-primary">{t.common.themeLabel}</p>
+            <div
+              role="radiogroup"
+              aria-label={t.common.themeLabel}
+              className="inline-flex shrink-0 gap-1 rounded-xl bg-surface-subtle p-1"
+            >
+              {themeOptions.map(({ value, label, icon: Icon }) => {
+                const active = config.theme === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => void saveAppConfig({ ...config, theme: value })}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-all",
+                      active
+                        ? "bg-surface-card font-semibold text-fg-primary shadow-card"
+                        : "text-fg-secondary hover:text-fg-primary"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Language Row */}
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+            <p className="text-sm font-medium text-fg-primary">{t.common.languageLabel}</p>
+            <div
+              role="radiogroup"
+              aria-label={t.common.languageLabel}
+              className="inline-flex shrink-0 gap-1 rounded-xl bg-surface-subtle p-1"
+            >
+              {(
+                [
+                  { value: "vi" as const, label: "Tiếng Việt" },
+                  { value: "en" as const, label: "English" },
+                ]
+              ).map((opt) => {
+                const active = config.language === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => void saveAppConfig({ ...config, language: opt.value })}
+                    className={cn(
+                      "rounded-lg px-3.5 py-1.5 text-[13px] font-medium transition-all",
+                      active
+                        ? "bg-surface-card font-semibold text-fg-primary shadow-card"
+                        : "text-fg-secondary hover:text-fg-primary"
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section className={`space-y-4 rounded-2xl border p-5 ${cardClass}`}>
-        <h3 className="text-sm font-semibold">{t.settings.scanPrefs}</h3>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="space-y-1 text-xs">
-            <span className="text-slate-400">{t.settings.staleDays}</span>
-            <input
-              type="number"
-              min={0}
-              max={365}
-              value={staleDays}
-              onChange={(e) => setStaleDays(Number(e.target.value))}
-              className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-emerald-500 ${
-                isLight ? "border-slate-200 bg-white" : "border-slate-700 bg-slate-950"
-              }`}
-            />
-          </label>
-          <label className="space-y-1 text-xs">
-            <span className="text-slate-400">{t.settings.maxDepth}</span>
-            <input
-              type="number"
-              min={1}
-              max={8}
-              value={maxDepth}
-              onChange={(e) => setMaxDepth(Number(e.target.value))}
-              className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-emerald-500 ${
-                isLight ? "border-slate-200 bg-white" : "border-slate-700 bg-slate-950"
-              }`}
-            />
-          </label>
-        </div>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void handleSavePrefs()}
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-          >
-            {t.settings.save}
-          </button>
-          {savedToast && (
-            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-500">
-              <Check className="h-3.5 w-3.5" />
-              {t.settings.saved}
-            </span>
-          )}
-        </div>
-      </section>
+      {/* Advanced Developer & Whitelist Settings */}
+      {isAdvanced && (
+        <>
+          <section className="space-y-3.5 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-fg-primary">
+                {t.settings.projectRoots}
+              </h3>
+              <Button variant="primary" size="sm" onClick={() => void handleAddProjectRoot()}>
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.settings.addFolder}
+              </Button>
+            </div>
+            {config.projectRoots.length === 0 ? (
+              <p className="text-[13px] text-fg-muted">{t.settings.emptyList}</p>
+            ) : (
+              <div className="space-y-2">
+                {config.projectRoots.map((root) => (
+                  <div
+                    key={root}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs"
+                  >
+                    <span className="truncate font-mono text-xs text-fg-primary">{root}</span>
+                    <IconButton
+                      ariaLabel={`${t.common.removeFolder}: ${root}`}
+                      tone="danger"
+                      onClick={() => void handleRemoveProjectRoot(root)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </IconButton>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
-      <section className={`space-y-4 rounded-2xl border p-5 ${cardClass}`}>
+          <section className="space-y-3.5 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[15px] font-semibold text-fg-primary">
+                  {t.settings.whitelist}
+                </h3>
+                <p className="mt-0.5 text-[13px] text-fg-secondary">{t.settings.whitelistDesc}</p>
+              </div>
+              <Button variant="soft-accent" size="sm" onClick={() => void handleAddWhitelist()}>
+                <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.settings.addFolder}
+              </Button>
+            </div>
+            {config.whitelistPaths.length === 0 ? (
+              <p className="text-[13px] text-fg-muted">{t.settings.emptyList}</p>
+            ) : (
+              <div className="space-y-2">
+                {config.whitelistPaths.map((p) => (
+                  <div
+                    key={p}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs"
+                  >
+                    <span className="truncate font-mono text-xs text-fg-primary">{p}</span>
+                    <IconButton
+                      ariaLabel={`${t.common.removeFolder}: ${p}`}
+                      tone="danger"
+                      onClick={() => void handleRemoveWhitelist(p)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </IconButton>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+            <h3 className="text-[15px] font-semibold text-fg-primary">{t.settings.scanPrefs}</h3>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="space-y-1.5 text-[13px]">
+                <span className="block font-medium text-fg-secondary">{t.settings.staleDays}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={staleDays}
+                  onChange={(e) => setStaleDays(Number(e.target.value))}
+                  className="h-10 w-full rounded-xl border border-border-default bg-surface-subtle px-3.5 text-sm tabular-nums text-fg-primary transition-colors hover:border-border-strong focus:border-accent-fg"
+                />
+              </label>
+              <label className="space-y-1.5 text-[13px]">
+                <span className="block font-medium text-fg-secondary">{t.settings.maxDepth}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={8}
+                  value={maxDepth}
+                  onChange={(e) => setMaxDepth(Number(e.target.value))}
+                  className="h-10 w-full rounded-xl border border-border-default bg-surface-subtle px-3.5 text-sm tabular-nums text-fg-primary transition-colors hover:border-border-strong focus:border-accent-fg"
+                />
+              </label>
+            </div>
+            <div className="flex items-center gap-3">
+              <Button variant="primary" onClick={() => void handleSavePrefs()}>
+                {t.settings.save}
+              </Button>
+              {savedToast && (
+                <span
+                  role="status"
+                  className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-safe-fg"
+                >
+                  <Check className="h-4 w-4" aria-hidden="true" />
+                  {t.settings.saved}
+                </span>
+              )}
+            </div>
+          </section>
+        </>
+      )}
+
+      {/* Policies & Legal */}
+      <section className="space-y-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
         <div className="flex items-start gap-2.5">
-          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+          <FileText className="mt-0.5 h-4.5 w-4.5 shrink-0 text-accent-fg" aria-hidden="true" />
           <div>
-            <h3 className="text-sm font-semibold">{t.settings.policiesTitle}</h3>
-            <p className="text-xs text-slate-400">{t.settings.policiesSubtitle}</p>
+            <h3 className="text-[15px] font-semibold text-fg-primary">
+              {t.settings.policiesTitle}
+            </h3>
+            <p className="mt-0.5 text-[13px] text-fg-secondary">{t.settings.policiesSubtitle}</p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {(
             [
-              { id: "privacy" as const, icon: ShieldCheck, iconColor: "bg-emerald-500/15 text-emerald-500" },
-              { id: "safety" as const, icon: ShieldAlert, iconColor: "bg-amber-500/15 text-amber-500" },
-              { id: "license" as const, icon: Scale, iconColor: "bg-sky-500/15 text-sky-400" },
-              { id: "third_party" as const, icon: BookOpen, iconColor: "bg-violet-500/15 text-violet-400" },
+              {
+                id: "privacy" as const,
+                icon: ShieldCheck,
+                iconClass: "bg-safe-soft text-safe-fg",
+              },
+              {
+                id: "safety" as const,
+                icon: ShieldAlert,
+                iconClass: "bg-risk-review-soft text-risk-review-fg",
+              },
+              {
+                id: "license" as const,
+                icon: Scale,
+                iconClass: "bg-info-soft text-info-fg",
+              },
+              {
+                id: "third_party" as const,
+                icon: BookOpen,
+                iconClass: "bg-violet-soft text-violet-fg",
+              },
             ]
-          ).map(({ id, icon: Icon, iconColor }) => {
+          ).map(({ id, icon: Icon, iconClass }) => {
             const doc = policies[id];
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => setOpenPolicy(id)}
-                className={`group flex flex-col justify-between rounded-xl border p-4 text-left transition-all ${
-                  isLight
-                    ? "border-slate-200 bg-slate-50/70 hover:border-emerald-500/50 hover:bg-white"
-                    : "border-slate-800 bg-slate-950/50 hover:border-emerald-500/40 hover:bg-slate-800/50"
-                }`}
+                className="group flex flex-col justify-between rounded-xl border border-border-subtle bg-surface-subtle/60 p-4 text-left transition-colors duration-150 hover:border-accent-border hover:bg-surface-hover/70"
               >
                 <div>
-                  <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${iconColor}`}>
-                    <Icon className="h-4 w-4" />
+                  <div className={`flex h-9 w-9 items-center justify-center rounded-xl ${iconClass}`}>
+                    <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                   </div>
-                  <h4 className="mt-3 text-xs font-semibold">{doc.title}</h4>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                    {doc.shortDesc}
-                  </p>
+                  <h4 className="mt-3 text-[13.5px] font-semibold text-fg-primary">{doc.title}</h4>
+                  <p className="mt-1 text-xs leading-relaxed text-fg-secondary">{doc.shortDesc}</p>
                 </div>
-                <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-500 group-hover:translate-x-0.5 transition-transform">
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-accent-fg transition-transform group-hover:translate-x-0.5">
                   {t.settings.viewPolicy}
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
               </button>
             );
@@ -265,36 +412,45 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <section className={`space-y-3 rounded-2xl border p-5 ${cardClass}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-emerald-500" />
-            <h3 className="text-sm font-semibold">
+      {/* Updates & About */}
+      <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Shield className="h-4.5 w-4.5 text-accent-fg" aria-hidden="true" />
+            <h3 className="text-[15px] font-semibold text-fg-primary">
               {t.settings.updates} (v{platform?.appVersion ?? "0.1.0"})
             </h3>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={checkingUpdate}
             onClick={() => void handleCheckUpdate()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-800"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`}
+              aria-hidden="true"
+            />
             {checkingUpdate ? t.settings.checkingUpdate : t.settings.checkUpdate}
-          </button>
+          </Button>
         </div>
-        {updateStatus && <p className="text-xs text-emerald-500">{updateStatus}</p>}
-        <p className="text-xs text-slate-400">{t.settings.trustNote}</p>
+        {updateStatus && (
+          <p role="status" className="text-[13px] font-medium text-safe-fg">
+            {updateStatus}
+          </p>
+        )}
+        <p className="text-[13px] text-fg-secondary">{t.settings.trustNote}</p>
       </section>
 
       {openPolicy && (
-        <PolicyModal
-          activePolicy={openPolicy}
-          onSelectPolicy={setOpenPolicy}
-          onClose={() => setOpenPolicy(null)}
-          lang={config.language}
-          isLight={isLight}
-        />
+        <Suspense fallback={null}>
+          <PolicyModal
+            activePolicy={openPolicy}
+            onSelectPolicy={setOpenPolicy}
+            onClose={() => setOpenPolicy(null)}
+            lang={config.language}
+          />
+        </Suspense>
       )}
     </div>
   );

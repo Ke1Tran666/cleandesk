@@ -2,6 +2,7 @@ use crate::model::{
     ExtensionStat, LargeFileEntry, ProgressEvent, StorageAnalysisSummary, StorageNode,
 };
 use crate::safety::is_reparse_or_symlink;
+use crate::scanner::{build_scoped_pool, walk_parallelism};
 use jwalk::WalkDir;
 use std::collections::HashMap;
 use std::fs;
@@ -12,9 +13,10 @@ use std::time::{Duration, Instant, SystemTime};
 const MAX_TREE_DEPTH: usize = 4;
 const MAX_CHILDREN_PER_NODE: usize = 30;
 const MAX_LARGE_FILES: usize = 500;
-const MAX_ALL_FILES_RETURNED: usize = 5_000;
+const MAX_ALL_FILES_RETURNED: usize = 2_000;
 const MAX_STALE_FILES: usize = 100;
 const STALE_MIN_BYTES: u64 = 10 * 1024 * 1024; // 10 MB
+const PROGRESS_THROTTLE_MS: u64 = 80;
 
 #[derive(Default)]
 struct DirAggregate {
@@ -207,7 +209,11 @@ where
         percent: 5,
     });
 
+    let pool = build_scoped_pool();
+    let mut last_emit = Instant::now();
+
     let walker = WalkDir::new(&root)
+        .parallelism(walk_parallelism(&pool))
         .follow_links(false)
         .skip_hidden(false)
         .process_read_dir(|depth, _path, _state, children| {
@@ -334,7 +340,7 @@ where
                                 extension: ext.clone(),
                                 last_modified_days: age_days,
                             });
-                            if large_files.len() > max_large_cap * 2 {
+                            if large_files.len() > max_large_cap + 256 {
                                 large_files.sort_by_key(|f| std::cmp::Reverse(f.size_bytes));
                                 large_files.truncate(max_large_cap);
                             }
@@ -361,7 +367,10 @@ where
                         }
                     }
 
-                    if total_files.is_multiple_of(800) {
+                    if total_files.is_multiple_of(800)
+                        && last_emit.elapsed().as_millis() as u64 >= PROGRESS_THROTTLE_MS
+                    {
+                        last_emit = Instant::now();
                         on_progress(ProgressEvent {
                             phase: "analyzing".to_string(),
                             current_rule: display_name(&root),
@@ -379,11 +388,15 @@ where
         }
     }
 
+    drop(pool);
+
     large_files.sort_by_key(|f| std::cmp::Reverse(f.size_bytes));
     large_files.truncate(max_large_cap);
+    large_files.shrink_to_fit();
 
     stale_large_files.sort_by_key(|f| std::cmp::Reverse(f.size_bytes));
     stale_large_files.truncate(MAX_STALE_FILES);
+    stale_large_files.shrink_to_fit();
 
     let mut top_extensions: Vec<ExtensionStat> = ext_stats
         .into_iter()
@@ -395,8 +408,10 @@ where
         .collect();
     top_extensions.sort_by_key(|e| std::cmp::Reverse(e.size_bytes));
     top_extensions.truncate(10);
+    top_extensions.shrink_to_fit();
 
     let root_node = build_tree_node(&root, 0, total_size_bytes, &aggs);
+    drop(aggs);
 
     on_progress(ProgressEvent {
         phase: "done".to_string(),

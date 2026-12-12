@@ -1,25 +1,57 @@
 use crate::config::AppConfig;
 use crate::model::{DuplicateFile, DuplicateGroup, DuplicateScanSummary, ProgressEvent};
-use crate::safety::{is_inside_whitelist, is_protected_path, is_reparse_or_symlink};
+use crate::safety::{is_protected_path, is_reparse_or_symlink, NormalizedWhitelist};
+use crate::scanner::{build_scoped_pool, walk_parallelism};
 use jwalk::WalkDir;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Instant, UNIX_EPOCH};
 
 const PARTIAL_CHUNK_BYTES: usize = 4096;
 const FULL_HASH_BUF_BYTES: usize = 65_536;
+const PROGRESS_THROTTLE_MS: u64 = 80;
 
 type PartialKey = (u64, [u8; 32]);
 
+/// Compact bucket avoiding heap-allocating a `Vec` for unique-size files (~95% of files).
+enum SizeBucket {
+    Single(PathBuf),
+    Multiple(Vec<PathBuf>),
+}
+
+impl SizeBucket {
+    fn push(&mut self, path: PathBuf) {
+        match self {
+            SizeBucket::Single(first) => {
+                let prev = std::mem::take(first);
+                *self = SizeBucket::Multiple(vec![prev, path]);
+            }
+            SizeBucket::Multiple(vec) => vec.push(path),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
-struct FileEntryMeta {
+struct FileCandidate {
     path: PathBuf,
     size_bytes: u64,
-    modified_timestamp: Option<i64>,
+}
+
+fn should_emit_progress(start: Instant, last_emit_ms: &AtomicU64) -> bool {
+    let now_ms = start.elapsed().as_millis() as u64;
+    let prev = last_emit_ms.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(prev) >= PROGRESS_THROTTLE_MS {
+        last_emit_ms
+            .compare_exchange(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+    } else {
+        false
+    }
 }
 
 fn is_ignored_dir_name(name: &str) -> bool {
@@ -88,10 +120,13 @@ where
     F: Fn(ProgressEvent) + Sync,
 {
     let start = Instant::now();
+    let pool = build_scoped_pool();
+    let whitelist = Arc::new(NormalizedWhitelist::new(&config.whitelist_paths));
+    let last_emit_ms = AtomicU64::new(0);
     let effective_min = min_size_bytes.max(1);
     let mut total_files_scanned = 0u64;
     let mut skipped_entries = 0u64;
-    let mut by_size: HashMap<u64, Vec<FileEntryMeta>> = HashMap::new();
+    let mut by_size: HashMap<u64, SizeBucket> = HashMap::new();
 
     on_progress(ProgressEvent {
         phase: "dup_stage_1".to_string(),
@@ -102,7 +137,7 @@ where
         percent: 5,
     });
 
-    // Stage 1: Walk target roots and bucket by exact size
+    // Stage 1: Walk target roots and bucket by exact size without canonicalizing unique files
     for root_str in roots {
         if cancel.load(Ordering::Relaxed) {
             break;
@@ -110,13 +145,14 @@ where
         let root_path = PathBuf::from(root_str);
         if !root_path.is_dir()
             || is_reparse_or_symlink(&root_path)
-            || is_inside_whitelist(&root_path, &config.whitelist_paths)
+            || whitelist.is_inside(&root_path)
         {
             continue;
         }
 
-        let whitelist = config.whitelist_paths.clone();
+        let wl = Arc::clone(&whitelist);
         let walker = WalkDir::new(&root_path)
+            .parallelism(walk_parallelism(&pool))
             .follow_links(false)
             .skip_hidden(false)
             .process_read_dir(move |_depth, _path, _state, children| {
@@ -126,7 +162,7 @@ where
                     if entry.file_type.is_symlink()
                         || is_reparse_or_symlink(&p)
                         || (entry.file_type.is_dir() && is_ignored_dir_name(&name))
-                        || is_inside_whitelist(&p, &whitelist)
+                        || wl.is_inside(&p)
                     {
                         entry.read_children_path = None;
                     }
@@ -153,19 +189,15 @@ where
                             if size < effective_min {
                                 continue;
                             }
-                            let modified_timestamp = meta
-                                .modified()
-                                .ok()
-                                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                                .map(|d| d.as_secs() as i64);
 
-                            by_size.entry(size).or_default().push(FileEntryMeta {
-                                path: fs::canonicalize(&path).unwrap_or(path),
-                                size_bytes: size,
-                                modified_timestamp,
-                            });
+                            by_size
+                                .entry(size)
+                                .and_modify(|bucket| bucket.push(path.clone()))
+                                .or_insert_with(|| SizeBucket::Single(path));
 
-                            if total_files_scanned.is_multiple_of(500) {
+                            if total_files_scanned.is_multiple_of(500)
+                                && should_emit_progress(start, &last_emit_ms)
+                            {
                                 on_progress(ProgressEvent {
                                     phase: "dup_stage_1".to_string(),
                                     current_rule: "Stage 1/3: Grouping files by size".to_string(),
@@ -188,22 +220,27 @@ where
         }
     }
 
-    // Deduplicate paths within each size bucket (e.g., if overlapping roots were chosen)
-    let size_candidates: Vec<FileEntryMeta> = by_size
-        .into_values()
-        .filter_map(|mut list| {
-            list.sort_by(|a, b| a.path.cmp(&b.path));
-            list.dedup_by(|a, b| a.path == b.path);
-            if list.len() >= 2 {
-                Some(list)
-            } else {
-                None
+    // Canonicalize & deduplicate ONLY size buckets with >= 2 files, then release `by_size`
+    let mut size_candidates: Vec<FileCandidate> = Vec::new();
+    for (size, bucket) in by_size {
+        if let SizeBucket::Multiple(paths) = bucket {
+            let mut canon_paths: Vec<PathBuf> = paths
+                .into_iter()
+                .map(|p| fs::canonicalize(&p).unwrap_or(p))
+                .collect();
+            canon_paths.sort();
+            canon_paths.dedup();
+            if canon_paths.len() >= 2 {
+                size_candidates.extend(canon_paths.into_iter().map(|path| FileCandidate {
+                    path,
+                    size_bytes: size,
+                }));
             }
-        })
-        .flatten()
-        .collect();
+        }
+    }
 
     if cancel.load(Ordering::Relaxed) || size_candidates.is_empty() {
+        drop(pool);
         return DuplicateScanSummary {
             groups: Vec::new(),
             total_files_scanned,
@@ -215,7 +252,7 @@ where
         };
     }
 
-    // Stage 2: Partial 8 KB BLAKE3 hash in parallel
+    // Stage 2: Partial 8 KB BLAKE3 hash using scoped thread pool
     let total_stage2 = size_candidates.len().max(1);
     let done_stage2 = AtomicUsize::new(0);
     on_progress(ProgressEvent {
@@ -227,32 +264,41 @@ where
         percent: 35,
     });
 
-    let partial_hashed: Vec<Option<(PartialKey, FileEntryMeta)>> = size_candidates
-        .into_par_iter()
-        .map(|meta| {
-            if cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            let res = compute_partial_hash(&meta.path, meta.size_bytes)
-                .ok()
-                .map(|h| ((meta.size_bytes, h), meta));
-            let n = done_stage2.fetch_add(1, Ordering::Relaxed) + 1;
-            if n.is_multiple_of(64) || n == total_stage2 {
-                let pct = 35 + ((n * 25) / total_stage2).min(25) as u8;
-                on_progress(ProgressEvent {
-                    phase: "dup_stage_2".to_string(),
-                    current_rule: "Stage 2/3: Fast 8KB partial hashing (BLAKE3)".to_string(),
-                    current_path: String::new(),
-                    scanned_items: total_files_scanned as usize,
-                    found_bytes: 0,
-                    percent: pct,
-                });
-            }
-            res
-        })
-        .collect();
+    let run_stage2 = || {
+        size_candidates
+            .into_par_iter()
+            .map(|meta| {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let res = compute_partial_hash(&meta.path, meta.size_bytes)
+                    .ok()
+                    .map(|h| ((meta.size_bytes, h), meta));
+                let n = done_stage2.fetch_add(1, Ordering::Relaxed) + 1;
+                if (n.is_multiple_of(32) && should_emit_progress(start, &last_emit_ms))
+                    || n == total_stage2
+                {
+                    let pct = 35 + ((n * 25) / total_stage2).min(25) as u8;
+                    on_progress(ProgressEvent {
+                        phase: "dup_stage_2".to_string(),
+                        current_rule: "Stage 2/3: Fast 8KB partial hashing (BLAKE3)".to_string(),
+                        current_path: String::new(),
+                        scanned_items: total_files_scanned as usize,
+                        found_bytes: 0,
+                        percent: pct,
+                    });
+                }
+                res
+            })
+            .collect::<Vec<Option<(PartialKey, FileCandidate)>>>()
+    };
 
-    let mut by_partial: HashMap<PartialKey, Vec<FileEntryMeta>> = HashMap::new();
+    let partial_hashed = match &pool {
+        Some(p) => p.install(run_stage2),
+        None => run_stage2(),
+    };
+
+    let mut by_partial: HashMap<PartialKey, Vec<FileCandidate>> = HashMap::new();
     for item in partial_hashed {
         match item {
             Some((key, meta)) => by_partial.entry(key).or_default().push(meta),
@@ -260,13 +306,14 @@ where
         }
     }
 
-    let full_candidates: Vec<FileEntryMeta> = by_partial
+    let full_candidates: Vec<FileCandidate> = by_partial
         .into_values()
         .filter(|list| list.len() >= 2)
         .flatten()
         .collect();
 
     if cancel.load(Ordering::Relaxed) || full_candidates.is_empty() {
+        drop(pool);
         return DuplicateScanSummary {
             groups: Vec::new(),
             total_files_scanned,
@@ -278,7 +325,7 @@ where
         };
     }
 
-    // Stage 3: Full-file streaming BLAKE3 hash in parallel
+    // Stage 3: Full-file streaming BLAKE3 hash using scoped thread pool
     let total_stage3 = full_candidates.len().max(1);
     let done_stage3 = AtomicUsize::new(0);
     on_progress(ProgressEvent {
@@ -290,33 +337,43 @@ where
         percent: 65,
     });
 
-    let full_hashed: Vec<Option<(String, FileEntryMeta)>> = full_candidates
-        .into_par_iter()
-        .map(|meta| {
-            if cancel.load(Ordering::Relaxed) {
-                return None;
-            }
-            let res = match compute_full_hash(&meta.path, cancel) {
-                Ok(Some(hash)) => Some((hash, meta)),
-                _ => None,
-            };
-            let n = done_stage3.fetch_add(1, Ordering::Relaxed) + 1;
-            if n.is_multiple_of(16) || n == total_stage3 {
-                let pct = 65 + ((n * 33) / total_stage3).min(33) as u8;
-                on_progress(ProgressEvent {
-                    phase: "dup_stage_3".to_string(),
-                    current_rule: "Stage 3/3: Full-file verification (BLAKE3)".to_string(),
-                    current_path: String::new(),
-                    scanned_items: total_files_scanned as usize,
-                    found_bytes: 0,
-                    percent: pct,
-                });
-            }
-            res
-        })
-        .collect();
+    let run_stage3 = || {
+        full_candidates
+            .into_par_iter()
+            .map(|meta| {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let res = match compute_full_hash(&meta.path, cancel) {
+                    Ok(Some(hash)) => Some((hash, meta)),
+                    _ => None,
+                };
+                let n = done_stage3.fetch_add(1, Ordering::Relaxed) + 1;
+                if (n.is_multiple_of(8) && should_emit_progress(start, &last_emit_ms))
+                    || n == total_stage3
+                {
+                    let pct = 65 + ((n * 33) / total_stage3).min(33) as u8;
+                    on_progress(ProgressEvent {
+                        phase: "dup_stage_3".to_string(),
+                        current_rule: "Stage 3/3: Full-file verification (BLAKE3)".to_string(),
+                        current_path: String::new(),
+                        scanned_items: total_files_scanned as usize,
+                        found_bytes: 0,
+                        percent: pct,
+                    });
+                }
+                res
+            })
+            .collect::<Vec<Option<(String, FileCandidate)>>>()
+    };
 
-    let mut by_full: HashMap<String, Vec<FileEntryMeta>> = HashMap::new();
+    let full_hashed = match &pool {
+        Some(p) => p.install(run_stage3),
+        None => run_stage3(),
+    };
+    drop(pool);
+
+    let mut by_full: HashMap<String, Vec<FileCandidate>> = HashMap::new();
     for item in full_hashed.into_iter().flatten() {
         by_full.entry(item.0).or_default().push(item.1);
     }
@@ -325,29 +382,42 @@ where
     let mut total_duplicate_files = 0u64;
     let mut total_wasted_bytes = 0u64;
 
-    for (hash, mut list) in by_full {
+    for (hash, list) in by_full {
         if list.len() < 2 {
             continue;
         }
+        // Fetch modification timestamp only for verified duplicate files
+        let mut with_mtime: Vec<(FileCandidate, Option<i64>)> = list
+            .into_iter()
+            .map(|c| {
+                let ts = fs::metadata(&c.path)
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64);
+                (c, ts)
+            })
+            .collect();
+
         // Recommend keeping the oldest copy (or shortest path on tie)
-        list.sort_by(|a, b| {
-            let ta = a.modified_timestamp.unwrap_or(i64::MAX);
-            let tb = b.modified_timestamp.unwrap_or(i64::MAX);
+        with_mtime.sort_by(|(a, ta), (b, tb)| {
+            let ta = ta.unwrap_or(i64::MAX);
+            let tb = tb.unwrap_or(i64::MAX);
             ta.cmp(&tb)
                 .then_with(|| a.path.as_os_str().len().cmp(&b.path.as_os_str().len()))
                 .then_with(|| a.path.cmp(&b.path))
         });
 
-        let size_bytes = list[0].size_bytes;
-        let dup_count = (list.len() - 1) as u64;
+        let size_bytes = with_mtime[0].0.size_bytes;
+        let dup_count = (with_mtime.len() - 1) as u64;
         let wasted_bytes = size_bytes.saturating_mul(dup_count);
         total_duplicate_files = total_duplicate_files.saturating_add(dup_count);
         total_wasted_bytes = total_wasted_bytes.saturating_add(wasted_bytes);
 
-        let files: Vec<DuplicateFile> = list
+        let files: Vec<DuplicateFile> = with_mtime
             .into_iter()
             .enumerate()
-            .map(|(idx, meta)| {
+            .map(|(idx, (meta, modified_timestamp))| {
                 let raw_path = meta.path.to_string_lossy().to_string();
                 let clean_path = raw_path
                     .strip_prefix(r"\\?\")
@@ -368,7 +438,7 @@ where
                     file_name,
                     parent_dir,
                     size_bytes: meta.size_bytes,
-                    modified_timestamp: meta.modified_timestamp,
+                    modified_timestamp,
                     is_recommended_keep: idx == 0,
                 }
             })
@@ -383,6 +453,7 @@ where
     }
 
     groups.sort_by_key(|g| std::cmp::Reverse(g.wasted_bytes));
+    groups.shrink_to_fit();
 
     on_progress(ProgressEvent {
         phase: "done".to_string(),

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { applyThemeToDocument, getInitialStoredTheme } from "@/lib/theme";
 import {
   cancelOperation,
   getAuditLogs,
@@ -26,6 +27,7 @@ import type {
   ScanScope,
   ScanSummary,
   StorageAnalysisSummary,
+  UiMode,
 } from "@/types/cleaner";
 
 export type NavTab =
@@ -40,9 +42,21 @@ export type NavTab =
   | "settings";
 
 const SMART_CATEGORY_SET = new Set(["system_temp", "app_cache", "chat_media"]);
+const UI_MODE_STORAGE_KEY = "cleandesk-ui-mode";
+
+const ADVANCED_ONLY_TABS: NavTab[] = ["full_scan", "dev_ai", "health", "roadmap"];
+
+function getInitialUiMode(): UiMode {
+  try {
+    return localStorage.getItem(UI_MODE_STORAGE_KEY) === "advanced" ? "advanced" : "basic";
+  } catch {
+    return "basic";
+  }
+}
 
 interface CleanerState {
   activeTab: NavTab;
+  uiMode: UiMode;
   platform: PlatformInfo | null;
   disks: DiskInfo[];
   config: AppConfig;
@@ -67,6 +81,7 @@ interface CleanerState {
   error: string | null;
 
   setActiveTab: (tab: NavTab) => void;
+  setUiMode: (mode: UiMode) => void;
   bootstrap: () => Promise<void>;
   refreshSystem: () => Promise<void>;
   saveAppConfig: (next: AppConfig) => Promise<void>;
@@ -100,7 +115,7 @@ interface CleanerState {
 
 const fallbackConfig: AppConfig = {
   language: "vi",
-  theme: "dark",
+  theme: getInitialStoredTheme(),
   projectRoots: [],
   whitelistPaths: [],
   staleArtifactDays: 14,
@@ -110,6 +125,7 @@ const fallbackConfig: AppConfig = {
 
 export const useCleanerStore = create<CleanerState>((set, get) => ({
   activeTab: "dashboard",
+  uiMode: getInitialUiMode(),
   platform: null,
   disks: [],
   config: fallbackConfig,
@@ -135,6 +151,20 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
+  setUiMode: (mode) => {
+    try {
+      localStorage.setItem(UI_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage restriction
+    }
+    const { activeTab } = get();
+    const shouldResetTab = mode === "basic" && ADVANCED_ONLY_TABS.includes(activeTab);
+    set({
+      uiMode: mode,
+      ...(shouldResetTab ? { activeTab: "dashboard" } : {}),
+    });
+  },
+
   bootstrap: async () => {
     try {
       const [platform, disks, cfg, auditLogs] = await Promise.all([
@@ -143,6 +173,9 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
         getConfig(),
         getAuditLogs(15),
       ]);
+      const normalizedTheme =
+        cfg.theme === "light" || cfg.theme === "system" ? cfg.theme : "dark";
+      applyThemeToDocument(normalizedTheme);
       set({
         platform,
         disks,
@@ -150,7 +183,7 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
           ...fallbackConfig,
           ...cfg,
           language: cfg.language === "en" ? "en" : "vi",
-          theme: cfg.theme === "light" ? "light" : "dark",
+          theme: normalizedTheme,
         },
         auditLogs,
         error: null,
@@ -170,8 +203,9 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
   },
 
   saveAppConfig: async (next) => {
-    await updateConfig(next);
+    applyThemeToDocument(next.theme);
     set({ config: next });
+    await updateConfig(next);
   },
 
   addWhitelistPath: async (path) => {

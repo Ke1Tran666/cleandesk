@@ -3,10 +3,16 @@ import {
   Clock,
   Cpu,
   HardDrive,
+  PieChart,
   Radar,
   RefreshCw,
   Sparkles,
 } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { PageHeader } from "@/components/patterns/PageShell";
+import { Badge } from "@/components/ui/Badge";
+import { Banner, ProgressBar } from "@/components/ui/Banner";
+import { Button } from "@/components/ui/Button";
 import { translations } from "@/i18n/translations";
 import { formatBytes, formatTimestamp } from "@/lib/format";
 import { openMacOsFdaSettings } from "@/lib/tauri";
@@ -15,7 +21,8 @@ import type { ScanScope } from "@/types/cleaner";
 
 export function DashboardPage() {
   const {
-    config,
+    uiMode,
+    language,
     disks,
     platform,
     auditLogs,
@@ -23,184 +30,291 @@ export function DashboardPage() {
     runScanScope,
     refreshSystem,
     isScanning,
-  } = useCleanerStore();
-  const t = translations[config.language];
-  const isLight = config.theme === "light";
+  } = useCleanerStore(
+    useShallow((s) => ({
+      uiMode: s.uiMode,
+      language: s.config.language,
+      disks: s.disks,
+      platform: s.platform,
+      auditLogs: s.auditLogs,
+      setActiveTab: s.setActiveTab,
+      runScanScope: s.runScanScope,
+      refreshSystem: s.refreshSystem,
+      isScanning: s.isScanning,
+    }))
+  );
+  const t = translations[language];
+  const isAdvanced = uiMode === "advanced";
 
   const launchScan = (scope: ScanScope, targetTab: "full_scan" | "smart" | "dev_ai") => {
     setActiveTab(targetTab);
     void runScanScope(scope);
   };
 
-  const cardClass = isLight
-    ? "border-slate-200 bg-white"
-    : "border-slate-800/90 bg-slate-900/60";
+  const totalBytes = disks.reduce((sum, d) => sum + d.totalBytes, 0);
+  const usedBytes = disks.reduce((sum, d) => sum + d.usedBytes, 0);
+  const freeBytes = disks.reduce((sum, d) => sum + d.availableBytes, 0);
+  const usedPct = totalBytes > 0 ? Math.min(100, Math.round((usedBytes / totalBytes) * 100)) : 0;
+
+  const ringRadius = 46;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - usedPct / 100);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{t.dashboard.title}</h2>
-          <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            {t.dashboard.subtitle}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void refreshSystem()}
-          className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-            isLight
-              ? "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-              : "border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800"
-          }`}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </button>
-      </div>
+    <div className="space-y-7 pb-6">
+      <PageHeader
+        title={t.dashboard.title}
+        subtitle={t.dashboard.subtitle}
+        actions={
+          <Button variant="secondary" size="sm" onClick={() => void refreshSystem()}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.common.refresh}
+          </Button>
+        }
+      />
 
       {platform?.needsFullDiskAccessHint && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
-            <div>
-              <h3 className="text-sm font-semibold text-amber-500">{t.dashboard.fdaTitle}</h3>
-              <p className="text-xs text-amber-400/90">{t.dashboard.fdaDesc}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => void openMacOsFdaSettings()}
-            className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400"
-          >
-            {t.dashboard.fdaAction}
-          </button>
-        </div>
+        <Banner
+          tone="review"
+          icon={<AlertTriangle className="h-5 w-5" aria-hidden="true" />}
+          title={t.dashboard.fdaTitle}
+          description={t.dashboard.fdaDesc}
+          action={
+            <Button variant="warning" size="sm" onClick={() => void openMacOsFdaSettings()}>
+              {t.dashboard.fdaAction}
+            </Button>
+          }
+        />
       )}
 
+      {/* Friendly Calm Hero Card */}
+      <section className="rounded-2xl border border-border-subtle bg-surface-card bg-hero-aura p-6 shadow-card sm:p-7">
+        <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-6">
+            {/* Circular Storage Gauge */}
+            <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
+              <svg className="h-28 w-28 -rotate-90" viewBox="0 0 112 112" aria-hidden="true">
+                <defs>
+                  <linearGradient id="cleandesk-ring-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#7c3aed" />
+                    <stop offset="100%" stopColor="#3b82f6" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx="56"
+                  cy="56"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="var(--track-bg)"
+                  strokeWidth="9"
+                />
+                <circle
+                  cx="56"
+                  cy="56"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="url(#cleandesk-ring-grad)"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-[stroke-dashoffset] duration-300"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-xl font-bold tabular-nums text-fg-primary">{usedPct}%</span>
+                <span className="text-[11px] text-fg-muted">{t.dashboard.used}</span>
+              </div>
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <h3 className="text-lg font-bold tracking-tight text-fg-primary">
+                {t.common.heroHeadline}
+              </h3>
+              <p className="text-sm text-fg-secondary tabular-nums">
+                <strong className="font-semibold text-safe-fg">{formatBytes(freeBytes)}</strong>{" "}
+                {t.common.heroSummaryFree}{" "}
+                <strong className="font-semibold text-fg-primary">
+                  {formatBytes(totalBytes)}
+                </strong>
+                {disks.length > 0 && (
+                  <span className="text-fg-muted">
+                    {" "}
+                    · {disks.length} {t.common.heroTotalDrives}
+                  </span>
+                )}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-2.5">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  disabled={isScanning}
+                  onClick={() => launchScan(isAdvanced ? "all" : "smart", isAdvanced ? "full_scan" : "smart")}
+                >
+                  <Sparkles className="h-4.5 w-4.5" aria-hidden="true" />
+                  {t.common.heroPrimaryCta}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => setActiveTab("analyzer")}
+                >
+                  <PieChart className="h-4 w-4" aria-hidden="true" />
+                  {t.common.heroSecondaryCta}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Drives — Apple Settings Grouped Card */}
       <section className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          {t.dashboard.disksTitle}
-        </h3>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {disks.map((disk) => {
-            const pct =
-              disk.totalBytes > 0
-                ? Math.min(100, Math.round((disk.usedBytes / disk.totalBytes) * 100))
-                : 0;
-            const barColor =
-              pct >= 90 ? "bg-rose-500" : pct >= 75 ? "bg-amber-500" : "bg-emerald-500";
-            return (
-              <div key={disk.mountPoint} className={`rounded-2xl border p-4 ${cardClass}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-500">
-                      <HardDrive className="h-5 w-5" />
+        <h3 className="px-1 text-sm font-semibold text-fg-primary">{t.dashboard.disksTitle}</h3>
+        <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-card">
+          <div className="divide-y divide-border-subtle">
+            {disks.map((disk) => {
+              const pct =
+                disk.totalBytes > 0
+                  ? Math.min(100, Math.round((disk.usedBytes / disk.totalBytes) * 100))
+                  : 0;
+              const barTone = pct >= 90 ? "danger" : pct >= 75 ? "review" : "accent";
+              return (
+                <div
+                  key={disk.mountPoint}
+                  className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:gap-5"
+                >
+                  <div className="flex min-w-[200px] items-center gap-3.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-fg">
+                      <HardDrive className="h-5 w-5" aria-hidden="true" />
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold">
-                        {disk.mountPoint} {disk.name ? `(${disk.name})` : ""}
+                      <p className="truncate text-sm font-semibold text-fg-primary">
+                        {disk.name ? `${disk.name} (${disk.mountPoint})` : disk.mountPoint}
                       </p>
-                      <p className="text-xs text-slate-400">
-                        {disk.kind} • {disk.fileSystem || "FS"} • {formatBytes(disk.totalBytes)}
+                      <p className="truncate text-[13px] text-fg-muted tabular-nums">
+                        {isAdvanced
+                          ? `${disk.kind} · ${disk.fileSystem || "FS"} · ${formatBytes(disk.totalBytes)}`
+                          : `${formatBytes(disk.usedBytes)} / ${formatBytes(disk.totalBytes)}`}
                       </p>
                     </div>
                   </div>
-                  <span className="text-sm font-bold tabular-nums">{pct}%</span>
-                </div>
 
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800/50">
-                  <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
-                </div>
+                  <div className="flex flex-1 items-center gap-3">
+                    <ProgressBar percent={pct} tone={barTone} size="md" className="flex-1" />
+                    <span className="w-10 text-right text-[13px] font-semibold tabular-nums text-fg-secondary">
+                      {pct}%
+                    </span>
+                  </div>
 
-                <div className="mt-2.5 flex items-center justify-between text-xs text-slate-400">
-                  <span>
-                    {t.dashboard.used}: <strong className="text-slate-200">{formatBytes(disk.usedBytes)}</strong>
-                  </span>
-                  <span>
-                    {t.dashboard.free}: <strong className="text-emerald-500">{formatBytes(disk.availableBytes)}</strong>
-                  </span>
+                  <div className="shrink-0 text-right text-[13px] tabular-nums">
+                    <span className="text-fg-muted">{t.dashboard.free}: </span>
+                    <strong className="font-semibold text-safe-fg">
+                      {formatBytes(disk.availableBytes)}
+                    </strong>
+                  </div>
                 </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Advanced Quick Scan Matrix (shown in Advanced mode) */}
+      {isAdvanced && (
+        <section className="space-y-3">
+          <h3 className="px-1 text-sm font-semibold text-fg-primary">
+            {t.dashboard.quickActions}
+          </h3>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={() => launchScan("all", "full_scan")}
+              className="group rounded-2xl border border-accent-border bg-surface-card bg-hero-aura p-5 text-left shadow-card transition-all duration-150 hover:border-accent-fg/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-gradient text-accent-on-solid shadow-cta">
+                <Radar className="h-5 w-5" aria-hidden="true" />
               </div>
-            );
-          })}
-        </div>
-      </section>
+              <h4 className="mt-3.5 text-[15px] font-semibold text-fg-primary">
+                {t.dashboard.scanAll}
+              </h4>
+              <p className="mt-1 text-[13px] leading-relaxed text-fg-secondary">
+                {t.dashboard.scanAllDesc}
+              </p>
+            </button>
 
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={() => launchScan("smart", "smart")}
+              className="group rounded-2xl border border-border-subtle bg-surface-card p-5 text-left shadow-card transition-all duration-150 hover:border-border-strong hover:bg-surface-hover/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-info-soft text-info-fg">
+                <Sparkles className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h4 className="mt-3.5 text-[15px] font-semibold text-fg-primary">
+                {t.dashboard.scanSmart}
+              </h4>
+              <p className="mt-1 text-[13px] leading-relaxed text-fg-secondary">
+                {t.dashboard.scanSmartDesc}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              disabled={isScanning}
+              onClick={() => launchScan("dev_ai", "dev_ai")}
+              className="group rounded-2xl border border-border-subtle bg-surface-card p-5 text-left shadow-card transition-all duration-150 hover:border-border-strong hover:bg-surface-hover/40 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-soft text-violet-fg">
+                <Cpu className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h4 className="mt-3.5 text-[15px] font-semibold text-fg-primary">
+                {t.dashboard.scanDevAi}
+              </h4>
+              <p className="mt-1 text-[13px] leading-relaxed text-fg-secondary">
+                {t.dashboard.scanDevAiDesc}
+              </p>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Recent Cleanup History */}
       <section className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-          {t.dashboard.quickActions}
-        </h3>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <button
-            type="button"
-            disabled={isScanning}
-            onClick={() => launchScan("all", "full_scan")}
-            className="group rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/15 to-teal-500/5 p-5 text-left transition-all hover:border-emerald-400/60 hover:shadow-lg hover:shadow-emerald-500/10"
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-slate-950">
-              <Radar className="h-5 w-5" />
-            </div>
-            <h4 className="mt-3 text-base font-semibold">{t.dashboard.scanAll}</h4>
-            <p className="mt-1 text-xs text-slate-400">{t.dashboard.scanAllDesc}</p>
-          </button>
-
-          <button
-            type="button"
-            disabled={isScanning}
-            onClick={() => launchScan("smart", "smart")}
-            className={`group rounded-2xl border p-5 text-left transition-all hover:border-emerald-500/40 ${cardClass}`}
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <h4 className="mt-3 text-base font-semibold">{t.dashboard.scanSmart}</h4>
-            <p className="mt-1 text-xs text-slate-400">{t.dashboard.scanSmartDesc}</p>
-          </button>
-
-          <button
-            type="button"
-            disabled={isScanning}
-            onClick={() => launchScan("dev_ai", "dev_ai")}
-            className={`group rounded-2xl border p-5 text-left transition-all hover:border-emerald-500/40 ${cardClass}`}
-          >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-400">
-              <Cpu className="h-5 w-5" />
-            </div>
-            <h4 className="mt-3 text-base font-semibold">{t.dashboard.scanDevAi}</h4>
-            <p className="mt-1 text-xs text-slate-400">{t.dashboard.scanDevAiDesc}</p>
-          </button>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <h3 className="px-1 text-sm font-semibold text-fg-primary">
           {t.dashboard.recentHistory}
         </h3>
-        <div className={`rounded-2xl border ${cardClass}`}>
+        <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-card">
           {auditLogs.length === 0 ? (
-            <div className="flex items-center gap-3 p-5 text-sm text-slate-400">
-              <Clock className="h-4 w-4" />
+            <div className="flex items-center gap-3 px-5 py-5 text-sm text-fg-secondary">
+              <Clock className="h-4.5 w-4.5 text-fg-muted" aria-hidden="true" />
               <span>{t.dashboard.noHistory}</span>
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/50">
-              {auditLogs.slice(0, 6).map((entry) => (
+            <div className="divide-y divide-border-subtle">
+              {auditLogs.slice(0, isAdvanced ? 6 : 4).map((entry) => (
                 <div
                   key={entry.timestamp}
-                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 text-[13.5px]"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-medium text-emerald-500">
-                      {entry.mode === "trash" ? "Trash" : "Permanent"}
+                  <div className="flex items-center gap-3">
+                    <Badge tone={entry.mode === "trash" ? "safe" : "danger"} shape="pill">
+                      {entry.mode === "trash"
+                        ? t.common.trashShort
+                        : t.common.permanentShort}
+                    </Badge>
+                    <span className="tabular-nums text-fg-secondary">
+                      {formatTimestamp(entry.timestamp)}
                     </span>
-                    <span className="text-slate-400">{formatTimestamp(entry.timestamp)}</span>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <span className="text-slate-400">
+                  <div className="flex items-center gap-4 tabular-nums">
+                    <span className="text-fg-muted">
                       {entry.succeeded} {t.dashboard.itemsCleaned}
                     </span>
-                    <span className="font-bold text-emerald-500">
+                    <span className="font-semibold text-safe-fg">
                       +{formatBytes(entry.totalFreedBytes)}
                     </span>
                   </div>

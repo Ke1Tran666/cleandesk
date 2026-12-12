@@ -102,9 +102,12 @@ export interface PlatformInfo {
   needsFullDiskAccessHint: boolean;
 }
 
+export type ThemePreference = "dark" | "light" | "system";
+export type UiMode = "basic" | "advanced";
+
 export interface AppConfig {
   language: "vi" | "en";
-  theme: "dark" | "light";
+  theme: ThemePreference;
   projectRoots: string[];
   whitelistPaths: string[];
   staleArtifactDays: number;

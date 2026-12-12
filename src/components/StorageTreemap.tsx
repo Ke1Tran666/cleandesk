@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { File, Folder } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import type { StorageNode } from "@/types/cleaner";
 
@@ -7,7 +8,8 @@ interface StorageTreemapProps {
   nodes: StorageNode[];
   onSelectFolder: (node: StorageNode) => void;
   hoverHint: string;
-  isLight: boolean;
+  otherLabel: string;
+  filesLabel: string;
 }
 
 interface LayoutRect {
@@ -19,26 +21,18 @@ interface LayoutRect {
   colorIdx: number;
 }
 
-const DIR_PALETTE_DARK = [
-  "bg-emerald-600/85 hover:bg-emerald-500/95 border-emerald-400/35",
-  "bg-teal-600/85 hover:bg-teal-500/95 border-teal-400/35",
-  "bg-sky-600/85 hover:bg-sky-500/95 border-sky-400/35",
-  "bg-indigo-600/85 hover:bg-indigo-500/95 border-indigo-400/35",
-  "bg-violet-600/85 hover:bg-violet-500/95 border-violet-400/35",
-  "bg-amber-600/85 hover:bg-amber-500/95 border-amber-400/35",
-  "bg-cyan-600/85 hover:bg-cyan-500/95 border-cyan-400/35",
-  "bg-rose-600/80 hover:bg-rose-500/90 border-rose-400/35",
-];
-
-const DIR_PALETTE_LIGHT = [
-  "bg-emerald-500 hover:bg-emerald-600 border-emerald-300/60",
-  "bg-teal-500 hover:bg-teal-600 border-teal-300/60",
-  "bg-sky-500 hover:bg-sky-600 border-sky-300/60",
-  "bg-indigo-500 hover:bg-indigo-600 border-indigo-300/60",
-  "bg-violet-500 hover:bg-violet-600 border-violet-300/60",
-  "bg-amber-500 hover:bg-amber-600 border-amber-300/60",
-  "bg-cyan-500 hover:bg-cyan-600 border-cyan-300/60",
-  "bg-rose-500 hover:bg-rose-600 border-rose-300/60",
+/**
+ * 700-series hues maintain >= 4.5:1 white text legibility in both Dark & Light themes.
+ */
+const DIR_PALETTE = [
+  "bg-emerald-700 hover:bg-emerald-600 border-emerald-400/35",
+  "bg-teal-700 hover:bg-teal-600 border-teal-400/35",
+  "bg-sky-700 hover:bg-sky-600 border-sky-400/35",
+  "bg-indigo-700 hover:bg-indigo-600 border-indigo-400/35",
+  "bg-violet-700 hover:bg-violet-600 border-violet-400/35",
+  "bg-amber-700 hover:bg-amber-600 border-amber-400/35",
+  "bg-cyan-700 hover:bg-cyan-600 border-cyan-400/35",
+  "bg-rose-700 hover:bg-rose-600 border-rose-400/35",
 ];
 
 interface WeightedItem {
@@ -63,10 +57,6 @@ function worstAspectRatio(row: WeightedItem[], shortSide: number): number {
   return Math.max((w2 * maxA) / s2, s2 / (w2 * minA));
 }
 
-/**
- * Classic Bruls-Huizing-van Wijk Squarified Treemap in real pixel coordinates.
- * Produces balanced, readable rectangular tiles without squashed horizontal strips.
- */
 function computeSquarifiedTreemap(
   nodes: StorageNode[],
   width: number,
@@ -95,7 +85,6 @@ function computeSquarifiedTreemap(
     if (rowArea <= 0 || w <= 0 || h <= 0) return;
 
     if (w >= h) {
-      // Lay row vertically along left strip
       const stripW = isLastRow ? w : Math.min(w, rowArea / Math.max(h, 1));
       let curY = y;
       for (let idx = 0; idx < row.length; idx++) {
@@ -118,7 +107,6 @@ function computeSquarifiedTreemap(
       x += stripW;
       w = Math.max(0, w - stripW);
     } else {
-      // Lay row horizontally along top strip
       const stripH = isLastRow ? h : Math.min(h, rowArea / Math.max(w, 1));
       let curX = x;
       for (let idx = 0; idx < row.length; idx++) {
@@ -169,13 +157,13 @@ export function StorageTreemap({
   nodes,
   onSelectFolder,
   hoverHint,
-  isLight,
+  otherLabel,
+  filesLabel,
 }: StorageTreemapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 800, height: 288 });
-  const [hovered, setHovered] = useState<StorageNode | null>(null);
+  const [size, setSize] = useState({ width: 800, height: 272 });
+  const [inspected, setInspected] = useState<StorageNode | null>(null);
 
-  // Group tiny < 1.2% tail nodes into one clean "Other" tile so no sliver overflows
   const preparedNodes = useMemo(() => {
     const nonZero = nodes.filter((n) => n.sizeBytes > 0);
     if (nonZero.length === 0) return [];
@@ -198,7 +186,7 @@ export function StorageTreemap({
       const tinySize = tiny.reduce((s, n) => s + n.sizeBytes, 0);
       const tinyFiles = tiny.reduce((s, n) => s + n.fileCount, 0);
       primary.push({
-        name: `Other (${tiny.length})`,
+        name: `${otherLabel} (${tiny.length})`,
         path: tiny[0].path,
         sizeBytes: tinySize,
         fileCount: tinyFiles,
@@ -211,7 +199,7 @@ export function StorageTreemap({
     }
 
     return primary;
-  }, [nodes]);
+  }, [nodes, otherLabel]);
 
   const hasNodes = preparedNodes.length > 0;
 
@@ -222,7 +210,9 @@ export function StorageTreemap({
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (w > 0 && h > 0) {
-        setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+        setSize((prev) =>
+          prev.width === w && prev.height === h ? prev : { width: w, height: h }
+        );
       }
     };
     update();
@@ -238,17 +228,12 @@ export function StorageTreemap({
 
   if (!hasNodes) return null;
 
-  const palette = isLight ? DIR_PALETTE_LIGHT : DIR_PALETTE_DARK;
   const GAP = 4;
 
   return (
     <div className="space-y-2">
-      <div
-        className={`rounded-2xl border p-2 ${
-          isLight ? "border-slate-200 bg-slate-100" : "border-slate-800 bg-slate-950"
-        }`}
-      >
-        <div ref={containerRef} className="relative h-72 w-full overflow-hidden">
+      <div className="rounded-xl border border-border-subtle bg-surface-subtle p-2 shadow-card">
+        <div ref={containerRef} className="relative h-68 w-full overflow-hidden">
           {rects.map((rect) => {
             const { node } = rect;
             const tileW = Math.max(0, rect.w - GAP);
@@ -256,19 +241,15 @@ export function StorageTreemap({
             if (tileW < 4 || tileH < 4) return null;
 
             const isClickable = node.isDir && !node.isVirtualOther;
-            const showFullCard = tileW >= 115 && tileH >= 62;
+            const showFullCard = tileW >= 115 && tileH >= 60;
             const showInlineRow = !showFullCard && tileW >= 95 && tileH >= 26;
             const showMicroName = !showFullCard && !showInlineRow && tileW >= 46 && tileH >= 20;
 
             const colorClass = node.isVirtualOther
-              ? isLight
-                ? "bg-slate-400 hover:bg-slate-500 border-slate-300/70"
-                : "bg-slate-700/85 hover:bg-slate-600/90 border-slate-500/35"
+              ? "bg-slate-600 hover:bg-slate-500 border-slate-400/35"
               : node.isDir
-              ? palette[rect.colorIdx % palette.length]
-              : isLight
-              ? "bg-slate-600 hover:bg-slate-700 border-slate-500/60"
-              : "bg-slate-800 hover:bg-slate-700 border-slate-600/45";
+              ? DIR_PALETTE[rect.colorIdx % DIR_PALETTE.length]
+              : "bg-slate-700 hover:bg-slate-600 border-slate-500/40";
 
             const leftPct = (rect.x / size.width) * 100;
             const topPct = (rect.y / size.height) * 100;
@@ -279,9 +260,12 @@ export function StorageTreemap({
               <button
                 key={`${node.path}-${node.name}`}
                 type="button"
-                disabled={!isClickable}
-                onMouseEnter={() => setHovered(node)}
-                onMouseLeave={() => setHovered(null)}
+                aria-disabled={!isClickable}
+                aria-label={`${node.name}: ${formatBytes(node.sizeBytes)} (${node.percentage.toFixed(1)}%)`}
+                onMouseEnter={() => setInspected(node)}
+                onMouseLeave={() => setInspected(null)}
+                onFocus={() => setInspected(node)}
+                onBlur={() => setInspected(null)}
                 onClick={() => isClickable && onSelectFolder(node)}
                 style={{
                   left: `calc(${leftPct}% + ${GAP / 2}px)`,
@@ -289,25 +273,25 @@ export function StorageTreemap({
                   width: `calc(${widthPct}% - ${GAP}px)`,
                   height: `calc(${heightPct}% - ${GAP}px)`,
                 }}
-                className={`absolute overflow-hidden rounded-xl border px-2.5 py-2 text-left text-white shadow-sm transition-colors ${colorClass} ${
+                className={cn(
+                  "absolute overflow-hidden rounded-lg border px-2.5 py-2 text-left text-white transition-colors duration-120",
+                  colorClass,
                   isClickable ? "cursor-pointer" : "cursor-default"
-                }`}
+                )}
               >
                 {showFullCard && (
                   <div className="flex h-full flex-col justify-between gap-1">
                     <div className="flex items-center gap-1.5">
                       {node.isDir ? (
-                        <Folder className="h-3.5 w-3.5 shrink-0 opacity-90" />
+                        <Folder className="h-3.5 w-3.5 shrink-0 opacity-90" aria-hidden="true" />
                       ) : (
-                        <File className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                        <File className="h-3.5 w-3.5 shrink-0 opacity-85" aria-hidden="true" />
                       )}
-                      <span className="truncate text-xs font-semibold drop-shadow-sm">
-                        {node.name}
-                      </span>
+                      <span className="truncate text-xs font-semibold">{node.name}</span>
                     </div>
-                    <div className="flex items-baseline justify-between gap-1.5 text-[11px] font-medium">
+                    <div className="flex items-baseline justify-between gap-1.5 text-[11px] font-medium tabular-nums">
                       <span className="truncate font-bold">{formatBytes(node.sizeBytes)}</span>
-                      <span className="shrink-0 opacity-85">{node.percentage.toFixed(1)}%</span>
+                      <span className="shrink-0 opacity-90">{node.percentage.toFixed(1)}%</span>
                     </div>
                   </div>
                 )}
@@ -316,13 +300,13 @@ export function StorageTreemap({
                   <div className="flex h-full items-center justify-between gap-1.5">
                     <span className="flex min-w-0 items-center gap-1">
                       {node.isDir ? (
-                        <Folder className="h-3 w-3 shrink-0 opacity-90" />
+                        <Folder className="h-3 w-3 shrink-0 opacity-90" aria-hidden="true" />
                       ) : (
-                        <File className="h-3 w-3 shrink-0 opacity-80" />
+                        <File className="h-3 w-3 shrink-0 opacity-85" aria-hidden="true" />
                       )}
                       <span className="truncate text-[11px] font-semibold">{node.name}</span>
                     </span>
-                    <span className="shrink-0 text-[10px] font-bold opacity-90">
+                    <span className="shrink-0 text-[11px] font-bold tabular-nums opacity-95">
                       {formatBytes(node.sizeBytes)}
                     </span>
                   </div>
@@ -330,9 +314,7 @@ export function StorageTreemap({
 
                 {showMicroName && (
                   <div className="flex h-full items-center">
-                    <span className="truncate text-[10px] font-semibold opacity-95">
-                      {node.name}
-                    </span>
+                    <span className="truncate text-[11px] font-semibold">{node.name}</span>
                   </div>
                 )}
               </button>
@@ -342,34 +324,25 @@ export function StorageTreemap({
       </div>
 
       <div
-        className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-xs ${
-          isLight
-            ? "border-slate-200 bg-white text-slate-600"
-            : "border-slate-800/80 bg-slate-900/50 text-slate-400"
-        }`}
+        aria-live="polite"
+        className="flex min-h-[38px] items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-card px-3.5 py-2 text-xs text-fg-secondary shadow-card"
       >
-        {hovered ? (
+        {inspected ? (
           <>
             <div className="flex min-w-0 items-center gap-2">
-              {hovered.isDir ? (
-                <Folder className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+              {inspected.isDir ? (
+                <Folder className="h-3.5 w-3.5 shrink-0 text-accent-fg" aria-hidden="true" />
               ) : (
-                <File className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                <File className="h-3.5 w-3.5 shrink-0 text-info-fg" aria-hidden="true" />
               )}
-              <span
-                className={`truncate font-semibold ${
-                  isLight ? "text-slate-900" : "text-slate-100"
-                }`}
-              >
-                {hovered.name}
-              </span>
-              <span className="hidden truncate font-mono text-[11px] text-slate-500 md:inline">
-                {hovered.path}
+              <span className="truncate font-semibold text-fg-primary">{inspected.name}</span>
+              <span className="hidden truncate font-mono text-[11.5px] text-fg-muted md:inline">
+                {inspected.path}
               </span>
             </div>
-            <span className="shrink-0 font-semibold text-emerald-500">
-              {formatBytes(hovered.sizeBytes)} ({hovered.percentage.toFixed(1)}%) •{" "}
-              {hovered.fileCount.toLocaleString()} files
+            <span className="shrink-0 font-semibold tabular-nums text-accent-fg">
+              {formatBytes(inspected.sizeBytes)} ({inspected.percentage.toFixed(1)}%) •{" "}
+              {inspected.fileCount.toLocaleString()} {filesLabel}
             </span>
           </>
         ) : (

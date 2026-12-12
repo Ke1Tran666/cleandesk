@@ -44,7 +44,7 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 - [ ] **`cleandesk-cli`:** Xuất bản bản dòng lệnh dùng chung lõi `cleaner-core` (`cleandesk scan --dev`, `cleandesk clean --safe --dry-run`) cho terminal, CI và máy chủ Linux qua SSH.
 - [ ] **Custom Rules Engine (JSON/YAML):** Cho phép người dùng tự khai báo và chia sẻ bộ quy tắc dọn rác tùy chỉnh mà không cần biên dịch lại Rust.
 - [ ] **Ký số & Phân phối chính thức đa kênh:**
-  - Đổi `identifier` trong `tauri.conf.json` từ `com.cleandesk.app` sang `com.cleandesk.desktop` (tránh xung đột đuôi `.app` trên macOS).
+  - [x] Đổi `identifier` trong `tauri.conf.json` từ `com.cleandesk.app` sang `com.cleandesk.desktop` (tránh xung đột đuôi `.app` trên macOS).
   - Bật chữ ký Auto-Updater (`ed25519`) trên GitHub Releases.
   - Đăng ký chứng chỉ ký số Windows miễn phí cho mã nguồn mở GPL-3.0 qua **SignPath.io Foundation**.
   - Phát hành qua **Winget** (Windows), **Homebrew Cask** (macOS) và **Flathub / AUR** (Linux).

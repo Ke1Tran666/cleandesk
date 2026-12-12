@@ -1,13 +1,12 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
-  Check,
   CheckCircle2,
   ChevronDown,
   CopyCheck,
+  Folder,
   FolderOpen,
   FolderPlus,
-  Loader2,
-  Search,
   ShieldCheck,
   ShieldPlus,
   Sparkles,
@@ -15,8 +14,25 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { DryRunModal } from "@/components/DryRunModal";
+
+const DryRunModal = lazy(() =>
+  import("@/components/DryRunModal").then((m) => ({ default: m.DryRunModal }))
+);
+const INITIAL_VISIBLE_GROUPS = 40;
+import {
+  CleanReportBanner,
+  EmptyState,
+  PageHeader,
+  StickyActionBar,
+  TaskProgressBanner,
+} from "@/components/patterns/PageShell";
+import { Badge } from "@/components/ui/Badge";
+import { Banner } from "@/components/ui/Banner";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { SearchInput } from "@/components/ui/SearchInput";
 import { translations } from "@/i18n/translations";
+import { cn } from "@/lib/cn";
 import { formatBytes, formatDuration } from "@/lib/format";
 import { pickFolder, revealInFileManager } from "@/lib/tauri";
 import { useCleanerStore } from "@/stores/useCleanerStore";
@@ -32,7 +48,8 @@ const SIZE_PRESETS = [
 
 export function DuplicateFinderPage() {
   const {
-    config,
+    uiMode,
+    language,
     dupRoots,
     dupMinSizeBytes,
     dupSummary,
@@ -52,23 +69,56 @@ export function DuplicateFinderPage() {
     cancelActiveTask,
     addWhitelistPath,
     dismissReport,
-  } = useCleanerStore();
+  } = useCleanerStore(
+    useShallow((s) => ({
+      uiMode: s.uiMode,
+      language: s.config.language,
+      dupRoots: s.dupRoots,
+      dupMinSizeBytes: s.dupMinSizeBytes,
+      dupSummary: s.dupSummary,
+      dupSelectedPaths: s.dupSelectedPaths,
+      isScanning: s.isScanning,
+      isCleaning: s.isCleaning,
+      progress: s.progress,
+      lastReport: s.lastReport,
+      addDupRoot: s.addDupRoot,
+      removeDupRoot: s.removeDupRoot,
+      setDupMinSizeBytes: s.setDupMinSizeBytes,
+      runDuplicateScanAction: s.runDuplicateScanAction,
+      toggleDupSelect: s.toggleDupSelect,
+      autoSelectDuplicates: s.autoSelectDuplicates,
+      clearDupSelection: s.clearDupSelection,
+      runCleanDuplicates: s.runCleanDuplicates,
+      cancelActiveTask: s.cancelActiveTask,
+      addWhitelistPath: s.addWhitelistPath,
+      dismissReport: s.dismissReport,
+    }))
+  );
 
-  const t = translations[config.language];
-  const isLight = config.theme === "light";
+  const t = translations[language];
+  const isAdvanced = uiMode === "advanced";
 
   const [query, setQuery] = useState("");
+  const [visibleGroups, setVisibleGroups] = useState(INITIAL_VISIBLE_GROUPS);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [guardNotice, setGuardNotice] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [configExpanded, setConfigExpanded] = useState(true);
 
-  const cardClass = isLight
-    ? "border-slate-200 bg-white"
-    : "border-slate-800/90 bg-slate-900/60";
+  useEffect(() => {
+    setVisibleGroups(INITIAL_VISIBLE_GROUPS);
+  }, [dupSummary, query]);
+
+  const isCompactConfig = Boolean(dupSummary) && !isScanning && !configExpanded;
 
   const handleAddFolder = async () => {
     const folder = await pickFolder();
     if (folder) addDupRoot(folder);
+  };
+
+  const handleStartScan = () => {
+    setConfigExpanded(false);
+    void runDuplicateScanAction();
   };
 
   const toggleGroupCollapse = (hash: string) => {
@@ -133,347 +183,314 @@ export function DuplicateFinderPage() {
       ? t.duplicates.stage3
       : progress?.currentRule ?? t.cleaner.scanning;
 
+  const activePresetLabel =
+    SIZE_PRESETS.find((p) => p.bytes === dupMinSizeBytes)?.label ??
+    formatBytes(dupMinSizeBytes);
+
   return (
-    <div className="flex h-full flex-col gap-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">{t.duplicates.title}</h2>
-          <p className={`text-sm ${isLight ? "text-slate-600" : "text-slate-400"}`}>
-            {t.duplicates.subtitle}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {isScanning ? (
-            <button
-              type="button"
-              onClick={() => void cancelActiveTask()}
-              className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-500"
-            >
-              <Square className="h-4 w-4 fill-current" />
+    <div className="flex flex-1 flex-col gap-5 pb-4">
+      <PageHeader
+        title={isAdvanced ? t.duplicates.title : t.nav.duplicates}
+        subtitle={isAdvanced ? t.duplicates.subtitle : t.duplicates.emptyIdleDesc}
+        actions={
+          isScanning ? (
+            <Button variant="danger" size="lg" onClick={() => void cancelActiveTask()}>
+              <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               {t.cleaner.cancel}
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="lg"
               disabled={dupRoots.length === 0 || isCleaning}
-              onClick={() => void runDuplicateScanAction()}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
+              onClick={handleStartScan}
             >
-              <CopyCheck className="h-4 w-4" />
+              <CopyCheck className="h-4.5 w-4.5" aria-hidden="true" />
               {dupSummary ? t.duplicates.rescanBtn : t.duplicates.scanBtn}
-            </button>
-          )}
-        </div>
-      </div>
+            </Button>
+          )
+        }
+      />
 
-      {/* Folder selection & min size bar */}
-      <div className={`space-y-3 rounded-2xl border p-4 ${cardClass}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-            {t.duplicates.foldersTitle}
-          </span>
-          <button
-            type="button"
-            disabled={isScanning}
-            onClick={() => void handleAddFolder()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/20 disabled:opacity-50"
-          >
-            <FolderPlus className="h-3.5 w-3.5" />
-            {t.duplicates.addFolder}
-          </button>
-        </div>
-
-        {dupRoots.length === 0 ? (
-          <p className="text-xs text-slate-400">{t.duplicates.noFolders}</p>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {dupRoots.map((root) => (
-              <span
-                key={root}
-                className={`inline-flex max-w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs ${
-                  isLight
-                    ? "border-slate-200 bg-slate-50 text-slate-700"
-                    : "border-slate-700/80 bg-slate-950/60 text-slate-200"
-                }`}
-              >
-                <span className="truncate">{root}</span>
-                <button
-                  type="button"
-                  disabled={isScanning}
-                  onClick={() => removeDupRoot(root)}
-                  className="text-slate-400 hover:text-rose-400"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+      {/* Folder selection bar */}
+      <div className="rounded-2xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
+        {isCompactConfig ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <Folder className="h-4 w-4 shrink-0 text-accent-fg" aria-hidden="true" />
+              <span className="font-semibold text-fg-primary">
+                {dupRoots.length} {t.analyzer.folders}
               </span>
-            ))}
+              <span className="truncate text-fg-muted">{dupRoots.join(", ")}</span>
+              {isAdvanced && (
+                <Badge tone="neutral" shape="tag">
+                  ≥ {activePresetLabel}
+                </Badge>
+              )}
+            </div>
+            <Button variant="ghost" size="sm" onClick={() => setConfigExpanded(true)}>
+              {t.common.changeTarget}
+            </Button>
+          </div>
+        ) : (
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-fg-primary">
+                {t.duplicates.foldersTitle}
+              </span>
+              <div className="flex items-center gap-2">
+                {dupSummary && (
+                  <Button variant="ghost" size="sm" onClick={() => setConfigExpanded(false)}>
+                    {t.common.hideTarget}
+                  </Button>
+                )}
+                <Button
+                  variant="soft-accent"
+                  size="sm"
+                  disabled={isScanning}
+                  onClick={() => void handleAddFolder()}
+                >
+                  <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.duplicates.addFolder}
+                </Button>
+              </div>
+            </div>
+
+            {dupRoots.length === 0 ? (
+              <p className="text-[13px] text-fg-secondary">{t.duplicates.noFolders}</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {dupRoots.map((root) => (
+                  <span
+                    key={root}
+                    className="inline-flex max-w-full items-center gap-2 rounded-xl border border-border-subtle bg-surface-subtle px-3 py-1.5 text-[13px] text-fg-primary"
+                  >
+                    <Folder className="h-3.5 w-3.5 shrink-0 text-accent-fg" aria-hidden="true" />
+                    <span className={cn("truncate", isAdvanced && "font-mono text-xs")}>{root}</span>
+                    <button
+                      type="button"
+                      disabled={isScanning}
+                      aria-label={`${t.common.removeFolder}: ${root}`}
+                      onClick={() => removeDupRoot(root)}
+                      className="rounded-md p-0.5 text-fg-muted transition-colors hover:bg-risk-danger-soft hover:text-risk-danger-fg disabled:opacity-40"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {isAdvanced && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="text-[13px] text-fg-secondary">{t.duplicates.minSizeLabel}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {SIZE_PRESETS.map((preset) => {
+                    const active = dupMinSizeBytes === preset.bytes;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        disabled={isScanning}
+                        onClick={() => setDupMinSizeBytes(preset.bytes)}
+                        className={cn(
+                          "h-7.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors duration-150 disabled:opacity-50",
+                          active
+                            ? "border-accent-border bg-accent-soft font-semibold text-accent-fg"
+                            : "border-border-default bg-surface-card text-fg-secondary hover:border-border-strong hover:bg-surface-hover hover:text-fg-primary"
+                        )}
+                      >
+                        ≥ {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
-
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <span className="text-xs text-slate-400">{t.duplicates.minSizeLabel}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {SIZE_PRESETS.map((preset) => {
-              const active = dupMinSizeBytes === preset.bytes;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  disabled={isScanning}
-                  onClick={() => setDupMinSizeBytes(preset.bytes)}
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-all ${
-                    active
-                      ? "border-emerald-500 bg-emerald-500/15 text-emerald-500"
-                      : isLight
-                      ? "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                      : "border-slate-700/80 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-slate-200"
-                  }`}
-                >
-                  ≥ {preset.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
       </div>
 
-      {/* Live 3-stage progress */}
       {isScanning && progress && (
-        <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
-          <div className="flex items-center justify-between text-sm font-medium">
-            <div className="flex items-center gap-2 text-emerald-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{stageLabel}</span>
-            </div>
-            <span className="font-bold tabular-nums text-emerald-500">
-              {progress.percent}% • {progress.scannedItems.toLocaleString()} {t.duplicates.filesScanned}
-            </span>
-          </div>
-          <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800/70">
-            <div
-              className="h-full rounded-full bg-emerald-500 transition-all duration-150"
-              style={{ width: `${progress.percent}%` }}
-            />
-          </div>
-        </div>
+        <TaskProgressBanner
+          label={stageLabel}
+          meta={`${progress.percent}% • ${progress.scannedItems.toLocaleString()} ${t.duplicates.filesScanned}`}
+          percent={progress.percent}
+        />
       )}
 
       {guardNotice && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-500">
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>{t.duplicates.keepGuardHint}</span>
-        </div>
+        <Banner
+          tone="review"
+          icon={<ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />}
+          title={t.duplicates.keepGuardHint}
+        />
       )}
 
       {lastReport && !lastReport.dryRun && (
-        <div className="flex items-start justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
-            <div className="text-xs">
-              <p className="text-sm font-semibold text-emerald-500">
-                {t.cleaner.reportSuccess} — {t.cleaner.reportFreed}{" "}
-                {formatBytes(lastReport.totalFreedBytes)} ({lastReport.succeeded} OK
-                {lastReport.failed > 0 ? `, ${lastReport.failed} ${t.cleaner.reportSkipped}` : ""})
-              </p>
-              {lastReport.mode === "trash" && (
-                <p className="mt-0.5 text-slate-400">{t.cleaner.trashHint}</p>
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={dismissReport}
-            className="rounded-md p-1 text-slate-400 hover:text-slate-200"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+        <CleanReportBanner
+          report={lastReport}
+          successLabel={t.cleaner.reportSuccess}
+          freedLabel={t.cleaner.reportFreed}
+          skippedLabel={t.cleaner.reportSkipped}
+          trashHint={t.cleaner.trashHint}
+          closeLabel={t.common.close}
+          onDismiss={dismissReport}
+        />
       )}
 
       {!dupSummary && !isScanning ? (
-        <div
-          className={`flex flex-1 flex-col items-center justify-center rounded-2xl border p-12 text-center ${
-            isLight ? "border-slate-200 bg-white" : "border-slate-800 bg-slate-900/40"
-          }`}
-        >
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-500">
-            <Sparkles className="h-7 w-7" />
-          </div>
-          <h3 className="mt-4 text-lg font-semibold">{t.duplicates.emptyIdleTitle}</h3>
-          <p className="mt-1 max-w-md text-sm text-slate-400">{t.duplicates.emptyIdleDesc}</p>
-        </div>
+        <EmptyState
+          icon={<Sparkles className="h-6.5 w-6.5" aria-hidden="true" />}
+          title={t.duplicates.emptyIdleTitle}
+          description={t.duplicates.emptyIdleDesc}
+          action={
+            <Button variant="soft-accent" onClick={() => void handleAddFolder()}>
+              <FolderPlus className="h-4 w-4" aria-hidden="true" />
+              {t.duplicates.addFolder}
+            </Button>
+          }
+        />
       ) : dupSummary && dupSummary.groups.length === 0 && !isScanning ? (
-        <div
-          className={`flex flex-1 flex-col items-center justify-center rounded-2xl border p-12 text-center ${
-            isLight ? "border-slate-200 bg-white" : "border-slate-800 bg-slate-900/40"
-          }`}
-        >
-          <CheckCircle2 className="h-10 w-10 text-emerald-500" />
-          <p className="mt-3 text-sm font-medium">{t.duplicates.emptyNoDuplicates}</p>
-          <p className="mt-1 text-xs text-slate-400">
-            {dupSummary.totalFilesScanned.toLocaleString()} {t.duplicates.filesScanned} •{" "}
-            {formatDuration(dupSummary.durationMs)}
-          </p>
-        </div>
+        <EmptyState
+          icon={<CheckCircle2 className="h-6.5 w-6.5" aria-hidden="true" />}
+          title={t.duplicates.emptyNoDuplicates}
+          description={`${dupSummary.totalFilesScanned.toLocaleString()} ${t.duplicates.filesScanned} • ${formatDuration(dupSummary.durationMs)}`}
+        />
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t.duplicates.searchPlaceholder}
-                className={`w-72 rounded-lg border py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-500 ${
-                  isLight
-                    ? "border-slate-200 bg-white text-slate-900"
-                    : "border-slate-700 bg-slate-900 text-slate-100"
-                }`}
-              />
-            </div>
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder={t.duplicates.searchPlaceholder}
+              clearLabel={t.common.clearSearch}
+              className="w-72"
+            />
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <button
-                type="button"
-                onClick={autoSelectDuplicates}
-                className="rounded-lg border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 font-semibold text-emerald-500 hover:bg-emerald-500/20"
-              >
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="soft-accent" size="sm" onClick={autoSelectDuplicates}>
                 {t.duplicates.autoSelect}
-              </button>
-              <button
-                type="button"
-                onClick={clearDupSelection}
-                className="rounded-lg border border-slate-700 px-2.5 py-1.5 font-medium text-slate-400 hover:text-slate-200"
-              >
-                {t.duplicates.clearSelection}
-              </button>
+              </Button>
+              {selectedScanItems.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={clearDupSelection}>
+                  {t.duplicates.clearSelection}
+                </Button>
+              )}
             </div>
           </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto pr-1">
-            {filteredGroups.map((group) => {
+          <div className="flex-1 space-y-3.5">
+            {filteredGroups.slice(0, visibleGroups).map((group) => {
               const isCollapsed = collapsed.has(group.hash);
               const unselectedInGroup = group.files.filter(
                 (f) => !dupSelectedPaths.has(f.path)
               ).length;
 
               return (
-                <div key={group.hash} className={`overflow-hidden rounded-2xl border ${cardClass}`}>
+                <div
+                  key={group.hash}
+                  className="overflow-hidden rounded-2xl border border-border-subtle bg-surface-card shadow-card"
+                >
                   <button
                     type="button"
+                    aria-expanded={!isCollapsed}
                     onClick={() => toggleGroupCollapse(group.hash)}
-                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
-                      isLight ? "bg-slate-50/80 hover:bg-slate-100/80" : "bg-slate-950/40 hover:bg-slate-800/40"
-                    }`}
+                    className="flex w-full items-center justify-between gap-3 bg-surface-subtle/60 px-5 py-3.5 text-left transition-colors duration-150 hover:bg-surface-hover/70"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <ChevronDown
-                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
-                          isCollapsed ? "-rotate-90" : ""
-                        }`}
+                        aria-hidden="true"
+                        className={cn(
+                          "h-4 w-4 shrink-0 text-fg-muted transition-transform duration-150",
+                          isCollapsed && "-rotate-90"
+                        )}
                       />
-                      <span className="truncate text-sm font-semibold">
+                      <span className="truncate text-sm font-semibold text-fg-primary">
                         {group.files[0]?.fileName}
                       </span>
-                      <span className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold text-violet-400">
+                      <Badge tone="violet">
                         ×{group.files.length} {t.duplicates.copies}
-                      </span>
-                      <span className="hidden font-mono text-[10px] text-slate-500 sm:inline">
-                        #{group.hash.slice(0, 10)}
-                      </span>
+                      </Badge>
+                      {isAdvanced && (
+                        <span className="hidden font-mono text-xs text-fg-muted sm:inline">
+                          #{group.hash.slice(0, 10)}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-3 text-xs">
-                      <span className="text-slate-400">{formatBytes(group.sizeBytes)} / file</span>
-                      <span className="font-bold text-amber-500">
+                    <div className="flex shrink-0 items-center gap-3 text-[13px] tabular-nums">
+                      <span className="text-fg-secondary">{formatBytes(group.sizeBytes)}</span>
+                      <span className="font-semibold text-risk-review-fg">
                         {t.duplicates.wasted}: {formatBytes(group.wastedBytes)}
                       </span>
                     </div>
                   </button>
 
                   {!isCollapsed && (
-                    <div className="divide-y divide-slate-800/40">
+                    <div className="divide-y divide-border-subtle">
                       {group.files.map((file) => {
                         const checked = dupSelectedPaths.has(file.path);
                         const isLastUnselected = !checked && unselectedInGroup <= 1;
                         return (
                           <div
                             key={file.path}
-                            className={`flex items-center gap-3 px-4 py-2.5 text-xs transition-colors ${
-                              checked
-                                ? isLight
-                                  ? "bg-rose-50/70"
-                                  : "bg-rose-500/8"
-                                : isLight
-                                ? "hover:bg-slate-50"
-                                : "hover:bg-slate-800/30"
-                            }`}
+                            className={cn(
+                              "flex items-center gap-3.5 px-5 py-3.5 text-[13.5px] transition-colors duration-150",
+                              checked ? "bg-risk-danger-soft/75" : "hover:bg-surface-hover/50"
+                            )}
                           >
-                            <button
-                              type="button"
-                              role="checkbox"
-                              aria-checked={checked}
+                            <Checkbox
+                              checked={checked}
                               disabled={isLastUnselected}
+                              protectedLock={isLastUnselected}
+                              tone="danger"
                               title={isLastUnselected ? t.duplicates.keepGuardHint : undefined}
-                              onClick={() => handleToggleFile(group.hash, file.path)}
-                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-all ${
-                                checked
-                                  ? "border-rose-500 bg-rose-500 text-white"
-                                  : isLastUnselected
-                                  ? "cursor-not-allowed border-emerald-500/40 bg-emerald-500/10 opacity-60"
-                                  : isLight
-                                  ? "border-slate-300 bg-white hover:border-emerald-500"
-                                  : "border-slate-600 bg-slate-950 hover:border-emerald-500"
-                              }`}
-                            >
-                              {checked && <Check className="h-3 w-3 stroke-[3]" />}
-                            </button>
+                              ariaLabel={file.path}
+                              onChange={() => handleToggleFile(group.hash, file.path)}
+                            />
 
                             <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate font-medium">{file.fileName}</span>
+                                <span className="truncate font-medium text-fg-primary">
+                                  {file.fileName}
+                                </span>
                                 {file.isRecommendedKeep && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500 ring-1 ring-emerald-500/30">
-                                    <ShieldCheck className="h-3 w-3" />
+                                  <Badge tone="safe">
+                                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                                     {t.duplicates.keepBadge}
-                                  </span>
+                                  </Badge>
                                 )}
                               </div>
                               <p
-                                className="mt-0.5 truncate font-mono text-[11px] text-slate-400"
+                                className={cn(
+                                  "mt-0.5 truncate text-xs text-fg-muted",
+                                  isAdvanced && "font-mono"
+                                )}
                                 title={file.path}
                               >
-                                {file.path}
+                                {isAdvanced ? file.path : file.parentDir}
                               </p>
                             </div>
 
                             <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
+                              <IconButton
+                                ariaLabel={`${t.cleaner.reveal}: ${file.fileName}`}
                                 title={t.cleaner.reveal}
                                 onClick={() => void revealInFileManager(file.path)}
-                                className={`rounded-md p-1.5 transition-colors ${
-                                  isLight
-                                    ? "text-slate-500 hover:bg-slate-200 hover:text-slate-900"
-                                    : "text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-                                }`}
                               >
-                                <FolderOpen className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                title={t.cleaner.whitelist}
-                                onClick={() => void addWhitelistPath(file.parentDir)}
-                                className={`rounded-md p-1.5 transition-colors ${
-                                  isLight
-                                    ? "text-slate-500 hover:bg-slate-200 hover:text-emerald-600"
-                                    : "text-slate-400 hover:bg-slate-800 hover:text-emerald-400"
-                                }`}
-                              >
-                                <ShieldPlus className="h-3.5 w-3.5" />
-                              </button>
+                                <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                              </IconButton>
+                              {isAdvanced && (
+                                <IconButton
+                                  ariaLabel={`${t.cleaner.whitelist}: ${file.parentDir}`}
+                                  title={t.cleaner.whitelist}
+                                  tone="accent"
+                                  onClick={() => void addWhitelistPath(file.parentDir)}
+                                >
+                                  <ShieldPlus className="h-4 w-4" aria-hidden="true" />
+                                </IconButton>
+                              )}
                             </div>
                           </div>
                         );
@@ -483,49 +500,69 @@ export function DuplicateFinderPage() {
                 </div>
               );
             })}
+            {filteredGroups.length > visibleGroups && (
+              <div className="pt-1 text-center">
+                <Button
+                  variant="soft-accent"
+                  size="sm"
+                  onClick={() => setVisibleGroups((prev) => prev + INITIAL_VISIBLE_GROUPS)}
+                >
+                  {t.analyzer.loadMore} ({(filteredGroups.length - visibleGroups).toLocaleString()}{" "}
+                  {t.common.remaining})
+                </Button>
+              </div>
+            )}
           </div>
 
           {dupSummary && (
-            <div
-              className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-5 py-3.5 ${
-                isLight ? "border-slate-200 bg-white" : "border-slate-800 bg-slate-900/90"
-              }`}
-            >
-              <div className="flex flex-wrap items-center gap-4 text-xs">
-                <span>
-                  <strong>{dupSummary.groups.length}</strong> {t.duplicates.groupsFound} •{" "}
-                  {t.duplicates.wasted}: <strong>{formatBytes(dupSummary.totalWastedBytes)}</strong>
-                </span>
-                <span className="text-slate-400">
-                  • {dupSummary.totalFilesScanned.toLocaleString()} {t.duplicates.filesScanned} (
-                  {formatDuration(dupSummary.durationMs)})
-                </span>
-                <span className="text-emerald-500">
-                  {t.cleaner.selected}: <strong>{formatBytes(selectedBytes)}</strong> (
-                  {selectedScanItems.length})
-                </span>
-              </div>
-
-              <button
-                type="button"
-                disabled={selectedScanItems.length === 0 || isScanning || isCleaning}
-                onClick={() => setShowModal(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-all hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Trash2 className="h-4 w-4" />
-                {t.cleaner.previewClean} ({formatBytes(selectedBytes)})
-              </button>
-            </div>
+            <StickyActionBar
+              left={
+                <>
+                  <span className="tabular-nums">
+                    <strong className="font-semibold text-fg-primary">
+                      {dupSummary.groups.length}
+                    </strong>{" "}
+                    {t.duplicates.groupsFound} · {t.duplicates.wasted}:{" "}
+                    <strong className="font-semibold text-fg-primary">
+                      {formatBytes(dupSummary.totalWastedBytes)}
+                    </strong>
+                  </span>
+                  {isAdvanced && (
+                    <span className="tabular-nums text-fg-muted">
+                      · {dupSummary.totalFilesScanned.toLocaleString()} {t.duplicates.filesScanned} (
+                      {formatDuration(dupSummary.durationMs)})
+                    </span>
+                  )}
+                  <span className="font-medium tabular-nums text-accent-fg">
+                    {t.cleaner.selected}: <strong>{formatBytes(selectedBytes)}</strong> (
+                    {selectedScanItems.length})
+                  </span>
+                </>
+              }
+              right={
+                <Button
+                  variant="primary"
+                  disabled={selectedScanItems.length === 0 || isScanning || isCleaning}
+                  onClick={() => setShowModal(true)}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {isAdvanced ? t.cleaner.previewClean : t.common.basicCleanBtn} (
+                  {formatBytes(selectedBytes)})
+                </Button>
+              }
+            />
           )}
         </>
       )}
 
       {showModal && (
-        <DryRunModal
-          items={selectedScanItems}
-          onClean={runCleanDuplicates}
-          onClose={() => setShowModal(false)}
-        />
+        <Suspense fallback={null}>
+          <DryRunModal
+            items={selectedScanItems}
+            onClean={runCleanDuplicates}
+            onClose={() => setShowModal(false)}
+          />
+        </Suspense>
       )}
     </div>
   );
