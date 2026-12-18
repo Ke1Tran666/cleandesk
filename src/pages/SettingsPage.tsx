@@ -418,7 +418,7 @@ export function SettingsPage() {
           <div className="flex items-center gap-2.5">
             <Shield className="h-4.5 w-4.5 text-accent-fg" aria-hidden="true" />
             <h3 className="text-[15px] font-semibold text-fg-primary">
-              {t.settings.updates} (v{platform?.appVersion ?? "0.1.0"})
+              {t.settings.updates} (v{platform?.appVersion ?? "0.1.1"})
             </h3>
           </div>
           <Button

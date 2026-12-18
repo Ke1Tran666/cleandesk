@@ -1,5 +1,5 @@
 <p align="center">
-  <b>English</b> · <a href="README.vi.md">Tiếng Việt</a>
+  <b>English</b> · <a href="README.vi.md">Tiếng Việt</a> · <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 <p align="center">
@@ -9,8 +9,8 @@
 <h1 align="center">CleanDesk</h1>
 
 <p align="center">
-  <b>Cross-platform disk cleanup, storage analyzer, and native S.M.A.R.T. health monitor for developers, AI builders, and everyday users.</b><br>
-  100% local-first · Zero telemetry · Open source under GPL-3.0.
+  <b>Cross-platform disk cleaner, app uninstaller & leftover cleaner, storage analyzer, and native S.M.A.R.T. health monitor.</b><br>
+  Built with Rust & Tauri v2 · 100% local-first · Zero telemetry · Open source under GPL-3.0.
 </p>
 
 <p align="center">
@@ -36,9 +36,9 @@
 
 ## Disk full again, with no idea where the space went?
 
-Every coding project leaves behind hundreds of megabytes of `node_modules`, gigabytes of Rust `target/` builds, or Python `.venv` environments. Add `npm`/`pip`/`cargo` caches, multi-gigabyte local AI models, chat app caches, and scattered duplicate files — and your drive fills up silently.
+Every coding project leaves behind hundreds of megabytes of `node_modules`, gigabytes of Rust `target/` builds, or Python `.venv` environments. Add `npm`/`pip`/`cargo` caches, multi-gigabyte local AI models, bloated installed software with forgotten leftover folders, chat app caches, and scattered duplicate files — and your drive fills up silently.
 
-**CleanDesk** scans fast with a **multi-threaded Rust engine**, classifies every item by safety risk, visualizes what is eating your storage, and monitors physical drive health across **Windows, macOS, and Linux** — all without bundled third-party binaries or cloud telemetry.
+**CleanDesk** scans fast with a **multi-threaded Rust engine**, classifies every item by safety risk, cleanly uninstalls apps along with their leftovers, visualizes what is eating your storage, and monitors physical drive health across **Windows, macOS, and Linux** — all without bundled third-party binaries or cloud telemetry.
 
 ---
 
@@ -50,7 +50,16 @@ Every coding project leaves behind hundreds of megabytes of `node_modules`, giga
 - **Local AI Models:** Inspects **HuggingFace Hub** (listed per model so you can remove individual unused weights), **Ollama**, **LM Studio**, and **PyTorch Hub**.
 - **3-Stage Duplicate File Finder (`BLAKE3`):** Ultra-fast *File Size → 8 KB Partial Hash → Streaming Full BLAKE3* pipeline with smart original-keep recommendations and a **mandatory keep-at-least-1-copy guard**.
 
-### 2. Storage Analysis & Drive Health
+### 2. Quick App Uninstaller & Deep Leftover Cleaner *(New in `v0.1.1`)*
+- **Cross-Platform App Inventory:** Lists installed software with native OS icons across **Windows** (Registry `HKLM64`/`HKLM32`/`HKCU` + **Microsoft Store** `MSIX`/`UWP`), **macOS** (`/Applications` & `~/Applications` `.app` bundles), and **Linux** (**Flatpak** user/system apps).
+- **Safe Native Uninstall:** Launches each app's official native uninstaller (never recklessly deleting folders; macOS `.app` bundles move safely to Trash; blocks self-uninstalling CleanDesk; hides critical OS/driver runtimes by default).
+- **Deep Footprint & Orphaned Leftovers:** Measures actual on-disk install sizes plus associated user data/cache folders (`AppData`, `ProgramData`, `~/Library`, `~/.config`, `~/.cache`, `~/.local/share`, `~/.var/app`), detects stale orphaned leftover folders from previously removed software, and automatically scans for remaining leftovers right after an uninstall finishes.
+
+<p align="center">
+  <img src="docs/images/quickApp.png" width="880" alt="CleanDesk Quick App Uninstaller and Deep Leftover Cleaner">
+</p>
+
+### 3. Storage Analysis & Drive Health
 - **Storage Analyzer:** Interactive **Squarified Treemap** with click-to-drill-down navigation, Top 10 file-extension breakdown, **Large Files** explorer (including an **All / No Size Limit** mode), and **Stale Files (≥ 90 days)** detection.
 - **Native Disk Health & S.M.A.R.T. (Zero Third-Party Tools):** Reads **Model, Serial Number, Temperature, SSD Wear %, Power-On Hours, and Media Errors** directly through native OS APIs and IOCTLs (no `smartctl` required):
   - **Internal NVMe & SATA drives** via Win32 `DeviceIoControl`, macOS IOKit/`diskutil`, and Linux `sysfs`/NVMe `ioctl`.
@@ -65,16 +74,19 @@ Every coding project leaves behind hundreds of megabytes of `node_modules`, giga
 
 ## Application Views
 
+CleanDesk offers both **Basic** (clean everyday workflow) and **Advanced** (full developer & hardware diagnostics) UI modes in the sidebar:
+
 | Section | View | Purpose |
 | :--- | :--- | :--- |
 | **Overview** | **Dashboard** | Drive usage cards (Used / Total / Free), one-click Quick Scans, and recent cleanup audit history |
-| **Scan & Cleanup** | **Full System Scan** | Unified view of system, app, Zalo, developer, and AI items with instant category filtering |
+| **Scan & Cleanup** | **Full System Scan** | Unified view of system, app, Zalo, developer, and AI items with instant category filtering *(Advanced)* |
 | | **Smart Cleaner** | Fast scan focused on OS temp, logs, app caches, and Zalo caches |
-| | **Dev & AI Cleaner** | Package caches, project build artifacts (with stale `≥ N days` filter), and local AI models |
+| | **Dev & AI Cleaner** | Package caches, project build artifacts (with stale `≥ N days` filter), and local AI models *(Advanced)* |
 | | **Duplicate Finder** | Multi-folder 3-stage `BLAKE3` deduplication with safe original protection |
+| | **Quick App Uninstaller** | Native app removal, Deep Footprint measurement, related AppData inspection, and orphaned leftover cleanup |
 | **Storage & Diagnostics** | **Storage Analyzer** | Interactive Treemap drill-down, extension breakdown, Large & Stale file views |
-| | **Disk Health & S.M.A.R.T.** | Internal & external USB S.M.A.R.T. sensors, 1-click Admin relaunch, Verify / Repair / SSD TRIM |
-| **System** | **Roadmap & Settings** | Project roots, protected Whitelist, Dark/Light themes, English/Vietnamese UI, Policies & Licenses |
+| | **Disk Health & S.M.A.R.T.** | Internal & external USB S.M.A.R.T. sensors, 1-click Admin relaunch, Verify / Repair / SSD TRIM *(Advanced)* |
+| **System** | **Roadmap & Settings** | Project roots, protected Whitelist, Dark/Light/System themes, English/Vietnamese UI, Policies & Licenses |
 
 ---
 
@@ -83,8 +95,8 @@ Every coding project leaves behind hundreds of megabytes of `node_modules`, giga
 Every deletion request from the UI passes through strict validation in [crates/cleaner-core/src/safety.rs](crates/cleaner-core/src/safety.rs):
 
 - **Trash by default:** All cleanups move items to the OS Trash / Recycle Bin so you can restore them anytime. **Permanent Delete** is opt-in only and requires explicit double confirmation.
-- **3-tier risk classification:** Only **Safe** regenerable caches are pre-selected. **Review** (`node_modules`, AI weights) and **Caution** (Zalo received files, duplicates) always require your explicit selection.
-- **Dry-run Preview & Local Audit Log:** Inspect exact target paths before executing; every cleanup session is logged locally to `audit-history.jsonl`.
+- **3-tier risk classification:** Only **Safe** regenerable caches are pre-selected. **Review** (`node_modules`, AI weights, app leftovers) and **Caution** (Zalo received files, duplicates) always require your explicit selection.
+- **Dry-run Preview & Local Audit Log:** Inspect exact target paths before executing; every cleanup and app uninstall session is logged locally to `audit-history.jsonl`.
 - **Hardcoded protection & bidirectional whitelist:** OS roots (`C:\Windows`, `Program Files`, `/System`, `/usr`, `/etc`, etc.), `$HOME`, `.git`, `.ssh`, and `.gnupg` are blocked at the core layer; symbolic links and NTFS junctions are never traversed; whitelisted folders and their ancestors cannot be deleted.
 - **100% Local-First:** No account, no analytics, no telemetry — fonts (`Inter` & `JetBrains Mono`) are self-hosted and bundled directly in the app.
 
@@ -94,14 +106,14 @@ Every deletion request from the UI passes through strict validation in [crates/c
 
 Built with **Tauri v2** (using the OS native WebView instead of bundling Chromium) plus active memory optimization ([src-tauri/src/memory.rs](src-tauri/src/memory.rs)):
 
-- **Tiny installers:** Windows NSIS setup is **~2.1 MB** (`.msi` **~2.9 MB**), compiled with Rust release `LTO + opt-level="s" + strip`.
-- **Low-memory runtime on Windows:** Enables official WebView2 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`, suspends rendering (`TrySuspend`) when minimized and idle, and trims unused OS working-set pages on startup and focus loss.
+- **Tiny installers:** Windows NSIS setup is **~2.2 MB** (`.msi` **~2.9 MB**), macOS `.dmg` is **~2.6–2.8 MB**, and Linux `.deb`/`.rpm` are **~3.4 MB**, compiled with Rust release `LTO + opt-level="s" + strip`.
+- **Low-memory runtime on Windows:** Enables official WebView2 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`, suspends rendering (`TrySuspend`) when minimized and idle, and trims unused OS working-set pages on startup, focus loss, and background task completion.
 
-| Package (`v0.1.0`) | Supported OS | Formats | Size |
+| Package (`v0.1.1`) | Supported OS | Formats | Size |
 | :--- | :--- | :--- | :---: |
-| **Windows** | Windows 10, 11 (x64) | `.exe` (NSIS EN/VI) · `.msi` | **~2.1 MB** (`.exe`) · **~2.9 MB** (`.msi`) |
-| **macOS** | macOS 11+ (Apple Silicon & Intel) | `.dmg` (`aarch64` / `x86_64`) | Built via GitHub Actions |
-| **Linux** | Ubuntu 22.04+ & x64 distros | `.AppImage` · `.deb` · `.rpm` | Built via GitHub Actions |
+| **Windows** | Windows 10, 11 (x64) | `.exe` (NSIS EN/VI) · `.msi` | **~2.2 MB** (`.exe`) · **~2.9 MB** (`.msi`) |
+| **macOS** | macOS 11+ (Apple Silicon & Intel) | `.dmg` (`aarch64` / `x86_64`) | **~2.6 MB** (ARM64) · **~2.8 MB** (Intel) |
+| **Linux** | Ubuntu 22.04+ & x64 distros | `.deb` · `.rpm` · `.AppImage` | **~3.4 MB** (`.deb`/`.rpm`) · **~78 MB** (`.AppImage`) |
 
 ### Installation & Permission Notes
 - **Windows:**
@@ -120,7 +132,7 @@ Built with **Tauri v2** (using the OS native WebView instead of bundling Chromiu
 The core engine lives in an independent pure-Rust crate (`crates/cleaner-core`) decoupled from the Tauri UI (`src-tauri` + `src`), making it easy to test across all 3 operating systems:
 
 - **Core & Desktop Runtime:** [Rust](https://www.rust-lang.org) + [Tauri v2](https://v2.tauri.app) (streaming progress over `Channel`, least-privilege `capabilities`).
-- **Filesystem & Hardware Crates:** [`jwalk`](https://crates.io/crates/jwalk) + [`rayon`](https://crates.io/crates/rayon), [`blake3`](https://crates.io/crates/blake3), [`trash`](https://crates.io/crates/trash), [`sysinfo`](https://crates.io/crates/sysinfo) (`disk`-only feature), plus native Win32 `DeviceIoControl` / Linux `ioctl` / macOS `IOKit` FFI.
+- **Filesystem & Hardware Crates:** [`jwalk`](https://crates.io/crates/jwalk) + [`rayon`](https://crates.io/crates/rayon), [`blake3`](https://crates.io/crates/blake3), [`trash`](https://crates.io/crates/trash), [`sysinfo`](https://crates.io/crates/sysinfo) (`disk`-only feature), [`png`](https://crates.io/crates/png) + [`base64`](https://crates.io/crates/base64), plus native Win32 Registry/Shell/`DeviceIoControl`, macOS `IOKit`, and Linux `ioctl` FFI.
 - **Frontend UI:** React 19 + TypeScript + Vite + Tailwind CSS v4 + Zustand + Lucide Icons + self-hosted `@fontsource-variable/inter` & `jetbrains-mono`.
 
 ---
@@ -159,6 +171,7 @@ Pushing a `v*.*.*` tag triggers [.github/workflows/release.yml](.github/workflow
 
 ## Documentation & License
 
+- **Release History:** [CHANGELOG.md](CHANGELOG.md)
 - **Roadmap (`v0.2.0` & `v0.3.0`):** [ROADMAP.md](ROADMAP.md)
 - **Security & Data Safety Policy:** [SECURITY.md](SECURITY.md)
 - **Third-Party Open-Source Licenses:** [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)

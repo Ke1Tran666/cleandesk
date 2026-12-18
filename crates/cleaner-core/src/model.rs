@@ -281,3 +281,87 @@ pub struct DiskMaintenanceResult {
     pub logs: Vec<String>,
     pub duration_ms: u64,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppInstallSource {
+    WindowsRegistry,
+    WindowsStore,
+    MacosBundle,
+    LinuxPackage,
+    LinuxFlatpak,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppRelatedPath {
+    pub path: String,
+    pub label: String,
+    pub kind: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub risk: RiskLevel,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppLeftoverItem {
+    pub id: String,
+    pub app_name: String,
+    pub path: String,
+    pub location_label: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub last_modified_days: Option<u64>,
+    pub reason: String,
+    pub risk: RiskLevel,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub id: String,
+    pub name: String,
+    pub publisher: Option<String>,
+    pub version: Option<String>,
+    pub install_date: Option<String>,
+    pub estimated_size_bytes: Option<u64>,
+    pub measured_install_bytes: Option<u64>,
+    pub related_data_bytes: u64,
+    pub total_footprint_bytes: Option<u64>,
+    pub install_location: Option<String>,
+    pub icon_data_url: Option<String>,
+    pub related_paths: Vec<AppRelatedPath>,
+    pub has_quiet_uninstall: bool,
+    pub source: AppInstallSource,
+    pub scope: String,
+    pub is_system_component: bool,
+    pub can_uninstall: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledAppsSummary {
+    pub apps: Vec<InstalledApp>,
+    pub total_apps: usize,
+    pub total_known_size_bytes: u64,
+    pub is_deep_scan: bool,
+    pub store_apps_count: usize,
+    pub total_related_data_bytes: u64,
+    pub orphaned_leftovers: Vec<AppLeftoverItem>,
+    pub total_leftover_bytes: u64,
+    pub cancelled: bool,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UninstallAppResult {
+    pub app_id: String,
+    pub app_name: String,
+    pub success: bool,
+    pub launched_interactive: bool,
+    pub exit_code: Option<i32>,
+    pub requires_admin: bool,
+    pub message: String,
+}

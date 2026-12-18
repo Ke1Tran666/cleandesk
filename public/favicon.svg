@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <!-- Primary CleanDesk Violet-to-Blue Brand Gradient -->
+    <linearGradient id="cd-bg" x1="88" y1="64" x2="936" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C3AED" />
+      <stop offset="52%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+
+    <!-- Soft top-left ambient sheen -->
+    <radialGradient id="cd-sheen" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(260 180) rotate(42) scale(760 640)">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="55%" stop-color="#FFFFFF" stop-opacity="0.04" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Subtle inner glass rim -->
+    <linearGradient id="cd-rim" x1="512" y1="16" x2="512" y2="1008" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#1E1B4B" stop-opacity="0.28" />
+    </linearGradient>
+
+    <!-- Opaque stepped fills for zero alpha-bleed and razor-sharp contrast at all sizes -->
+    <linearGradient id="cd-layer-bottom" x1="260" y1="530" x2="764" y2="790" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#96A8F9" />
+      <stop offset="100%" stop-color="#7A9BF5" />
+    </linearGradient>
+
+    <linearGradient id="cd-layer-mid" x1="260" y1="396" x2="764" y2="656" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CED9FE" />
+      <stop offset="100%" stop-color="#B5CAFD" />
+    </linearGradient>
+
+    <linearGradient id="cd-layer-top" x1="296" y1="244" x2="728" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EEF2FF" />
+    </linearGradient>
+
+    <!-- Generous filter regions so drop shadows never clip -->
+    <filter id="cd-shadow-soft" x="140" y="160" width="744" height="720" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="22" stdDeviation="20" flood-color="#1E1B4B" flood-opacity="0.28" />
+    </filter>
+
+    <filter id="cd-shadow-layer" x="140" y="160" width="744" height="720" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#1E1B4B" flood-opacity="0.22" />
+    </filter>
+  </defs>
+
+  <!-- App Icon Squircle Base -->
+  <rect x="16" y="16" width="992" height="992" rx="228" fill="url(#cd-bg)" />
+  <rect x="16" y="16" width="992" height="992" rx="228" fill="url(#cd-sheen)" />
+  <rect x="22" y="22" width="980" height="980" rx="222" stroke="url(#cd-rim)" stroke-width="12" />
+
+  <!-- Bottom Layer (Storage Foundation) -->
+  <g filter="url(#cd-shadow-soft)">
+    <path
+      d="M549 528.5 L739 623.5 Q776 642 739 660.5 L549 755.5 Q512 774 475 755.5 L285 660.5 Q248 642 285 623.5 L475 528.5 Q512 510 549 528.5 Z"
+      fill="url(#cd-layer-bottom)"
+    />
+  </g>
+
+  <!-- Middle Layer (Organized Space) -->
+  <g filter="url(#cd-shadow-layer)">
+    <path
+      d="M549 396.5 L739 491.5 Q776 510 739 528.5 L549 623.5 Q512 642 475 623.5 L285 528.5 Q248 510 285 491.5 L475 396.5 Q512 378 549 396.5 Z"
+      fill="url(#cd-layer-mid)"
+    />
+  </g>
+
+  <!-- Top Layer (Clean Surface) -->
+  <g filter="url(#cd-shadow-layer)">
+    <path
+      d="M549 264.5 L739 359.5 Q776 378 739 396.5 L549 491.5 Q512 510 475 491.5 L285 396.5 Q248 378 285 359.5 L475 264.5 Q512 246 549 264.5 Z"
+      fill="url(#cd-layer-top)"
+    />
+  </g>
+
+  <!-- Subtle Crisp Clean Sparkle (Upper-Right Balance) -->
+  <path
+    d="M770 182 C773 222 789 238 829 241 C789 244 773 260 770 300 C767 260 751 244 711 241 C751 238 767 222 770 182 Z"
+    fill="#FFFFFF"
+  />
+  <circle cx="834" cy="306" r="15" fill="#A7F3D0" />
+</svg>

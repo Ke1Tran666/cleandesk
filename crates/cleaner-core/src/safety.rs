@@ -385,7 +385,7 @@ fn clean_directory_contents(
     Ok(())
 }
 
-fn append_audit_entry(entry: &AuditEntry) {
+pub(crate) fn append_audit_entry(entry: &AuditEntry) {
     let path = audit_log_path();
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);

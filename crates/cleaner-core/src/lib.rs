@@ -1,4 +1,6 @@
 pub mod analyzer;
+pub mod apps;
+mod apps_deep;
 pub mod config;
 pub mod duplicate;
 pub mod health;
@@ -10,6 +12,7 @@ pub mod scanner;
 pub mod smart_parse;
 
 pub use analyzer::run_storage_analysis;
+pub use apps::{list_installed_apps, run_deep_app_scan, scan_app_leftovers, uninstall_app};
 pub use config::{load_config, save_config, AppConfig};
 pub use duplicate::run_duplicate_scan;
 pub use health::{collect_disk_health, is_elevated};

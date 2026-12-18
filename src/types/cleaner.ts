@@ -226,3 +226,74 @@ export interface DiskMaintenanceResult {
   logs: string[];
   durationMs: number;
 }
+
+export type AppInstallSource =
+  | "windows_registry"
+  | "windows_store"
+  | "macos_bundle"
+  | "linux_package"
+  | "linux_flatpak";
+
+export interface AppRelatedPath {
+  path: string;
+  label: string;
+  kind: string;
+  sizeBytes: number;
+  fileCount: number;
+  risk: RiskLevel;
+}
+
+export interface AppLeftoverItem {
+  id: string;
+  appName: string;
+  path: string;
+  locationLabel: string;
+  sizeBytes: number;
+  fileCount: number;
+  lastModifiedDays: number | null;
+  reason: string;
+  risk: RiskLevel;
+}
+
+export interface InstalledApp {
+  id: string;
+  name: string;
+  publisher: string | null;
+  version: string | null;
+  installDate: string | null;
+  estimatedSizeBytes: number | null;
+  measuredInstallBytes: number | null;
+  relatedDataBytes: number;
+  totalFootprintBytes: number | null;
+  installLocation: string | null;
+  iconDataUrl: string | null;
+  relatedPaths: AppRelatedPath[];
+  hasQuietUninstall: boolean;
+  source: AppInstallSource;
+  scope: "user" | "system" | string;
+  isSystemComponent: boolean;
+  canUninstall: boolean;
+}
+
+export interface InstalledAppsSummary {
+  apps: InstalledApp[];
+  totalApps: number;
+  totalKnownSizeBytes: number;
+  isDeepScan: boolean;
+  storeAppsCount: number;
+  totalRelatedDataBytes: number;
+  orphanedLeftovers: AppLeftoverItem[];
+  totalLeftoverBytes: number;
+  cancelled: boolean;
+  durationMs: number;
+}
+
+export interface UninstallAppResult {
+  appId: string;
+  appName: string;
+  success: boolean;
+  launchedInteractive: boolean;
+  exitCode: number | null;
+  requiresAdmin: boolean;
+  message: string;
+}

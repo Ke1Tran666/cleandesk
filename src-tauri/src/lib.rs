@@ -89,6 +89,10 @@ pub fn run() {
             commands::cancel_operation,
             commands::open_macos_fda_settings,
             commands::relaunch_as_admin,
+            commands::get_installed_apps,
+            commands::start_deep_app_scan,
+            commands::scan_app_leftovers_cmd,
+            commands::uninstall_app_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CleanDesk application");

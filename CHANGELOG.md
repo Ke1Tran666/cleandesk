@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to **CleanDesk** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.1.1] - 2026-12-18
+
+### Added
+- **Quick App Uninstaller & Deep Leftover Cleaner (`AppsPage`, `apps.rs`, `apps_deep.rs`):**
+  - Browse installed software across **Windows** (Registry `HKLM64`/`HKLM32`/`HKCU` + **Microsoft Store** `MSIX`/`UWP`), **macOS** (`/Applications` & `~/Applications` `.app` bundles), and **Linux** (**Flatpak** user/system apps).
+  - Native OS icon extraction (`PrivateExtractIconsW`/`ExtractIconExW` on Windows, `sips` on macOS, `hicolor` icons on Linux) with clean fallback tiles.
+  - Safe native uninstall flow: launches native OS uninstallers (with optional quiet mode on Windows), moves macOS `.app` bundles safely to Trash, runs `flatpak uninstall` on Linux, and strictly refuses to uninstall CleanDesk itself or accept raw commands from the frontend.
+  - **Deep App Scan:** measures true on-disk install footprints, maps per-app related data/cache folders (`AppData`, `ProgramData`, `~/Library`, `~/.config`, `~/.cache`, `~/.local/share`, `~/.var/app`), and detects stale **orphaned leftover folders** (≥ 1 MB & ≥ 14 days untouched) protected by a conservative OS/vendor/toolchain safelist.
+  - **Post-Uninstall Leftover Detection:** automatically scans for remaining install/AppData folders immediately after an app finishes uninstalling and offers one-click cleanup through the Dry-run confirmation modal.
+- **Refreshed Brand Identity:**
+  - Added vector `BrandLogo` component, SVG web favicon (`public/favicon.svg`), updated desktop icons (`src-tauri/icons/*`), and `cargo:rerun-if-changed` triggers in `src-tauri/build.rs`.
+- **Documentation:**
+  - Added `CHANGELOG.md` tracking release history.
+  - Updated `README.md`, `README.vi.md`, and `ROADMAP.md` with Quick App Uninstaller coverage and `docs/images/quickApp.png` screenshot.
+
+### Changed
+- Recorded completed application uninstall actions in the local cleanup audit log (`audit-history.jsonl`).
+- Updated version metadata to `0.1.1` across Cargo workspace, `package.json`, `tauri.conf.json`, and in-app Roadmap/Settings UI.
+
+### Fixed
+- Scoped Windows-only imports (`is_self_app`, `is_system_or_runtime_component`, `UninstallAppResult`) in `crates/cleaner-core/src/apps_deep.rs` and added Linux `/opt` directory indexing to prevent cross-platform `unused_imports` / `unused_mut` warnings under `cargo clippy -- -D warnings`.
+
+---
+
+## [0.1.0] - 2026-12-12
+
+### Added
+- **Core Safety-by-Design Engine (`crates/cleaner-core`):**
+  - Trash / Recycle Bin deletion by default; Permanent Delete is opt-in with explicit double confirmation.
+  - 3-tier risk classification (*Safe*, *Review*, *Caution*), Dry-run preview modal, and local audit logging (`audit-history.jsonl`).
+  - Hardcoded protection for OS roots, `$HOME`, `.git`, `.ssh`, `.gnupg`, strict symlink/NTFS junction refusal, and bidirectional user Whitelist protection.
+- **System, App, Developer & Local AI Cleaners:**
+  - OS temp files, crash dumps, diagnostic logs, VS Code/Cursor/Discord/Slack caches, Linux Flatpak/Thumbnail/Mesa Shader caches, and Zalo (separating *Safe* caches from *Caution* received files).
+  - Developer artifacts (`node_modules`, Rust `target/`, `.next`/`.nuxt`/`.turbo`, Python `.venv`/`__pycache__`, Xcode `DerivedData`/Simulators) and package caches (`npm`, `pnpm`, `yarn`, `bun`, `pip`, `uv`, `cargo`, `go`, `gradle`, `nuget`, `homebrew`, `cocoapods`, `playwright`, `cypress`, `yay`).
+  - Local AI model inspection for **HuggingFace Hub** (per-model granularity), **Ollama**, **LM Studio**, and **PyTorch Hub**.
+- **3-Stage Duplicate File Finder (`BLAKE3`):**
+  - Size grouping (`SizeBucket`) → 8 KB partial hash → streaming full `BLAKE3` with smart original-keep recommendations and mandatory keep-at-least-1-copy guard.
+- **Storage Analyzer:**
+  - Interactive Squarified Treemap with click-to-drill-down navigation, Top 10 file extensions, Large Files explorer (including Unlimited mode), and Stale Files (≥ 90 days) view.
+- **Native Disk Health & S.M.A.R.T. Monitor (Zero Third-Party Binaries):**
+  - Reads Model, Serial, Temperature, SSD Wear %, Power-On Hours, and Media Errors natively via Win32 `DeviceIoControl`, macOS IOKit/`diskutil`, and Linux `sysfs`/NVMe `ioctl`.
+  - External USB bridge support for **ASMedia USB-NVMe (`0xE6`)**, **Realtek RTL9210 (`0xE4`)**, and **USB-SATA SAT (`0x85`)**, plus one-click Administrator relaunch on Windows.
+  - Volume verification, repair, and SSD TRIM (`chkdsk`, `defrag /L /U`, `diskutil`, `fstrim`) with live streaming console output.
+- **Calm Design System & Low-Memory Desktop Runtime:**
+  - Dark / Light / System themes, **Basic / Advanced** UI mode toggle, English & Vietnamese i18n, and bundled offline `Inter` & `JetBrains Mono` fonts.
+  - Windows WebView2 low-memory mode (`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`), idle/minimized `TrySuspend`/`Resume`, working-set trimming (`ActiveTaskGuard`), and scoped Rayon pools in `cleaner-core`.
+  - Cross-platform GitHub Actions CI and Release pipeline for Windows (`.exe`, `.msi`), macOS (`aarch64` & `x86_64` `.dmg`), and Linux (`.deb`, `.rpm`, `.AppImage`).
+
+[0.1.1]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/Ke1Tran666/cleandesk/releases/tag/v0.1.0

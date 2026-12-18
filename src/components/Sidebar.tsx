@@ -9,17 +9,18 @@ import {
   Languages,
   Monitor,
   Moon,
+  PackageMinus,
   PanelLeftClose,
   PanelLeftOpen,
   PieChart,
   Radar,
   Rocket,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
 } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { translations } from "@/i18n/translations";
 import { cn } from "@/lib/cn";
 import { type NavTab, useCleanerStore } from "@/stores/useCleanerStore";
@@ -54,6 +55,7 @@ export function Sidebar() {
     platform,
     isScanning,
     isCleaning,
+    uninstallingAppId,
     lastScanScope,
     progressPhase,
   } = useCleanerStore(
@@ -67,6 +69,7 @@ export function Sidebar() {
       platform: s.platform,
       isScanning: s.isScanning,
       isCleaning: s.isCleaning,
+      uninstallingAppId: s.uninstallingAppId,
       lastScanScope: s.lastScanScope,
       progressPhase: s.progress?.phase ?? null,
     }))
@@ -82,6 +85,7 @@ export function Sidebar() {
     { id: "dashboard", label: t.nav.dashboard, icon: HardDrive },
     { id: "smart", label: t.nav.smart, icon: Sparkles },
     { id: "duplicates", label: t.nav.duplicates, icon: CopyCheck },
+    { id: "apps", label: t.nav.apps, icon: PackageMinus },
     { id: "analyzer", label: t.nav.analyzer, icon: PieChart },
     { id: "settings", label: t.nav.settings, icon: Settings },
   ];
@@ -96,6 +100,11 @@ export function Sidebar() {
         { id: "dev_ai", label: t.nav.devAi, icon: Cpu },
         { id: "duplicates", label: t.nav.duplicates, icon: CopyCheck },
       ],
+    },
+    {
+      key: "apps",
+      title: t.nav.groupApps,
+      items: [{ id: "apps", label: t.nav.apps, icon: PackageMinus }],
     },
     {
       key: "storage",
@@ -115,9 +124,11 @@ export function Sidebar() {
     },
   ];
 
-  const isBusy = isScanning || isCleaning;
+  const isBusy = isScanning || isCleaning || Boolean(uninstallingAppId);
   const busyTab: NavTab | null = !isBusy
     ? null
+    : uninstallingAppId || progressPhase?.startsWith("apps_deep_")
+    ? "apps"
     : progressPhase?.startsWith("dup_")
     ? "duplicates"
     : progressPhase === "analyzing"
@@ -213,9 +224,7 @@ export function Sidebar() {
         )}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl bg-brand-gradient text-accent-on-solid shadow-cta">
-            <ShieldCheck className="h-5 w-5 stroke-[2.2]" aria-hidden="true" />
-          </div>
+          <BrandLogo className="h-9.5 w-9.5 rounded-xl shadow-cta" />
           {!rail && (
             <div className="min-w-0">
               <h1 className="truncate text-base font-bold tracking-tight text-fg-primary">
@@ -381,7 +390,7 @@ export function Sidebar() {
             <span className="truncate">
               {platform ? `${platform.os} (${platform.arch})` : "desktop"}
             </span>
-            <span className="shrink-0">v{platform?.appVersion ?? "0.1.0"}</span>
+            <span className="shrink-0">v{platform?.appVersion ?? "0.1.1"}</span>
           </div>
         )}
       </div>

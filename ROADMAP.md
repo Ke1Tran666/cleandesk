@@ -4,7 +4,13 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 
 ---
 
-## Đã hoàn thành — `v0.1.0` (Phiên bản hiện tại)
+## Đã hoàn thành — `v0.1.1` (Phiên bản hiện tại)
+
+- [x] **Gỡ ứng dụng nhanh & Quét tàn dư sâu (`apps.rs`, `apps_deep.rs`, `AppsPage`):** Liệt kê phần mềm đã cài kèm icon gốc trên Windows (Registry + Microsoft Store `MSIX`/`UWP`), macOS (`.app` → Thùng rác) và Linux (Flatpak); đo dung lượng thực + dữ liệu liên quan (`AppData`/`ProgramData`/`~/Library`/`~/.config`), phát hiện thư mục mồ côi (App Leftovers) và tự quét tàn dư ngay sau khi gỡ.
+- [x] **Nhận diện thương hiệu mới:** Bộ biểu tượng Desktop mới (`icon.ico`, `icon.icns`, PNG), `BrandLogo` SVG và `favicon.svg`.
+- [x] **Nhật ký phiên bản:** Bổ sung `CHANGELOG.md` theo chuẩn Keep a Changelog.
+
+## Đã hoàn thành — `v0.1.0`
 
 - [x] **Lõi an toàn dữ liệu (`cleaner-core`):** Xóa mặc định vào Thùng rác (Recycle Bin / Trash), chế độ xem trước Dry-run, chặn cứng đường dẫn hệ thống (`.git`, `.ssh`, `.gnupg`, `$HOME`, Windows/macOS/Linux system roots), không đi xuyên symlink/NTFS junction, bảo vệ Whitelist hai chiều và ghi Audit Log cục bộ.
 - [x] **Quét toàn bộ, Dọn rác thông minh & Lập trình/AI:** Hỗ trợ Windows, macOS, Linux; quét OS Temp, Logs, Zalo (tách rõ mức an toàn), IDE caches, package caches (`npm`, `pnpm`, `yarn`, `bun`, `pip`, `uv`, `cargo`, `go`, `gradle`, `nuget`, `homebrew`), project artifacts (`node_modules`, `target`, `.venv`) và model AI cục bộ (`HuggingFace`, `Ollama`, `LM Studio`, `PyTorch`).
@@ -28,9 +34,9 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 - [ ] Tách rõ 2 chế độ: **Sửa lỗi nhanh (`chkdsk /f` — vài giây)** và **Quét sâu toàn bề mặt / Bad Sector (`chkdsk /f /r` — 10–25 phút)**.
 - [ ] Bổ sung **S.M.A.R.T. Short Self-Test (~2 phút)** bằng IOCTL gốc.
 
-### 3. Dọn Cache Trình duyệt & Tàn dư ứng dụng đã gỡ
+### 3. Dọn Cache Trình duyệt
 - [ ] Quét riêng **Cache trình duyệt** (Chrome, Edge, Brave, Firefox, Arc) — cam kết **không đụng vào Cookie, Mật khẩu, Lịch sử và Bookmark**.
-- [ ] Phát hiện thư mục "mồ côi" (App Leftovers) còn sót lại trong `%APPDATA%` / `%LOCALAPPDATA%` / `~/Library/Application Support` sau khi gỡ phần mềm.
+- [x] Phát hiện thư mục "mồ côi" (App Leftovers) còn sót lại trong `%APPDATA%` / `%LOCALAPPDATA%` / `~/Library/Application Support` sau khi gỡ phần mềm *(đã phát hành ở `v0.1.1`)*.
 
 ### 4. Cảnh báo thông minh & Khay hệ thống (System Tray)
 - [ ] Tùy chọn thu gọn ứng dụng xuống System Tray (mặc định tắt để giữ nguyên tắc không chạy nền ngoài ý muốn).

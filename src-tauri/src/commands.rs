@@ -2,11 +2,13 @@ use crate::memory;
 use crate::permissions::{build_platform_info, open_fda_settings, spawn_elevated_self};
 use crate::AppState;
 use cleaner_core::{
-    clean_targets, collect_disk_health, list_disks, load_config, read_audit_logs,
-    run_disk_maintenance, run_duplicate_scan, run_scan, run_storage_analysis, save_config,
-    AppConfig, AuditEntry, CleanReport, CleanTargetRequest, DeleteMode, DiskHealthReport, DiskInfo,
-    DiskMaintenanceAction, DiskMaintenanceResult, DuplicateScanSummary, MaintenanceLogEvent,
-    PlatformInfo, ProgressEvent, ScanScope, ScanSummary, StorageAnalysisSummary,
+    clean_targets, collect_disk_health, list_disks, list_installed_apps, load_config,
+    read_audit_logs, run_deep_app_scan, run_disk_maintenance, run_duplicate_scan, run_scan,
+    run_storage_analysis, save_config, scan_app_leftovers, uninstall_app, AppConfig,
+    AppLeftoverItem, AuditEntry, CleanReport, CleanTargetRequest, DeleteMode, DiskHealthReport,
+    DiskInfo, DiskMaintenanceAction, DiskMaintenanceResult, DuplicateScanSummary,
+    InstalledAppsSummary, MaintenanceLogEvent, PlatformInfo, ProgressEvent, ScanScope, ScanSummary,
+    StorageAnalysisSummary, UninstallAppResult,
 };
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -202,4 +204,67 @@ pub fn relaunch_as_admin(app: tauri::AppHandle) -> Result<bool, String> {
         app.exit(0);
     }
     Ok(launched)
+}
+
+#[tauri::command]
+pub async fn get_installed_apps(
+    state: State<'_, AppState>,
+) -> Result<InstalledAppsSummary, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    tauri::async_runtime::spawn_blocking(list_installed_apps)
+        .await
+        .map_err(|e| format!("Installed apps scan panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn start_deep_app_scan(
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<InstalledAppsSummary, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let config = load_config();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        run_deep_app_scan(&config.whitelist_paths, &cancel, move |event| {
+            let _ = on_progress.send(event);
+        })
+    })
+    .await
+    .map_err(|e| format!("Deep app scan panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn scan_app_leftovers_cmd(
+    app_name: String,
+    publisher: Option<String>,
+    install_location: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<AppLeftoverItem>, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    let config = load_config();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_app_leftovers(
+            &app_name,
+            publisher.as_deref(),
+            install_location.as_deref(),
+            &config.whitelist_paths,
+        )
+    })
+    .await
+    .map_err(|e| format!("App leftover scan panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn uninstall_app_cmd(
+    app_id: String,
+    quiet: bool,
+    state: State<'_, AppState>,
+) -> Result<UninstallAppResult, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    tauri::async_runtime::spawn_blocking(move || uninstall_app(&app_id, quiet))
+        .await
+        .map_err(|e| format!("Uninstall task panicked: {e}"))?
 }

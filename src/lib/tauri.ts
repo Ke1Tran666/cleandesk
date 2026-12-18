@@ -4,6 +4,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { check } from "@tauri-apps/plugin-updater";
 import type {
   AppConfig,
+  AppLeftoverItem,
   AuditEntry,
   CleanReport,
   CleanTargetRequest,
@@ -13,12 +14,14 @@ import type {
   DiskMaintenanceAction,
   DiskMaintenanceResult,
   DuplicateScanSummary,
+  InstalledAppsSummary,
   MaintenanceLogEvent,
   PlatformInfo,
   ProgressEvent,
   ScanScope,
   ScanSummary,
   StorageAnalysisSummary,
+  UninstallAppResult,
 } from "@/types/cleaner";
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
@@ -124,6 +127,34 @@ export async function openMacOsFdaSettings(): Promise<void> {
 
 export async function relaunchAsAdmin(): Promise<boolean> {
   return invoke<boolean>("relaunch_as_admin");
+}
+
+export async function getInstalledApps(): Promise<InstalledAppsSummary> {
+  return invoke<InstalledAppsSummary>("get_installed_apps");
+}
+
+export async function startDeepAppScan(
+  onProgress: (event: ProgressEvent) => void
+): Promise<InstalledAppsSummary> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<InstalledAppsSummary>("start_deep_app_scan", { onProgress: channel });
+}
+
+export async function scanAppLeftovers(
+  appName: string,
+  publisher: string | null,
+  installLocation: string | null
+): Promise<AppLeftoverItem[]> {
+  return invoke<AppLeftoverItem[]>("scan_app_leftovers_cmd", {
+    appName,
+    publisher,
+    installLocation,
+  });
+}
+
+export async function uninstallApp(appId: string, quiet: boolean): Promise<UninstallAppResult> {
+  return invoke<UninstallAppResult>("uninstall_app_cmd", { appId, quiet });
 }
 
 export async function pickFolder(): Promise<string | null> {

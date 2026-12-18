@@ -6,21 +6,27 @@ import {
   getConfig,
   getDiskHealth,
   getDisks,
+  getInstalledApps,
   getPlatformInfo,
+  scanAppLeftovers,
   startClean,
+  startDeepAppScan,
   startDuplicateScan,
   startScan,
   startStorageAnalysis,
+  uninstallApp,
   updateConfig,
 } from "@/lib/tauri";
 import type {
   AppConfig,
+  AppLeftoverItem,
   AuditEntry,
   CleanReport,
   DeleteMode,
   DiskHealthReport,
   DiskInfo,
   DuplicateScanSummary,
+  InstalledAppsSummary,
   PlatformInfo,
   ProgressEvent,
   ScanItem,
@@ -28,6 +34,7 @@ import type {
   ScanSummary,
   StorageAnalysisSummary,
   UiMode,
+  UninstallAppResult,
 } from "@/types/cleaner";
 
 export type NavTab =
@@ -36,6 +43,7 @@ export type NavTab =
   | "smart"
   | "dev_ai"
   | "duplicates"
+  | "apps"
   | "analyzer"
   | "health"
   | "roadmap"
@@ -74,6 +82,12 @@ interface CleanerState {
   analyzerSummary: StorageAnalysisSummary | null;
   diskHealth: DiskHealthReport | null;
   isLoadingHealth: boolean;
+  installedApps: InstalledAppsSummary | null;
+  isLoadingApps: boolean;
+  isDeepScanningApps: boolean;
+  uninstallingAppId: string | null;
+  lastUninstallResult: UninstallAppResult | null;
+  postUninstallLeftovers: { appName: string; items: AppLeftoverItem[] } | null;
   isScanning: boolean;
   isCleaning: boolean;
   progress: ProgressEvent | null;
@@ -105,6 +119,12 @@ interface CleanerState {
     dryRun: boolean
   ) => Promise<CleanReport | null>;
   loadDiskHealth: () => Promise<void>;
+  loadInstalledApps: () => Promise<void>;
+  runDeepAppScanAction: () => Promise<void>;
+  runUninstallApp: (appId: string, quiet: boolean) => Promise<UninstallAppResult | null>;
+  dismissUninstallResult: () => void;
+  dismissPostUninstallLeftovers: () => void;
+  removeCleanedAppPaths: (cleanedPaths: Set<string>) => void;
   cancelActiveTask: () => Promise<void>;
   toggleSelect: (id: string) => void;
   selectSafeOnly: (items: ScanItem[]) => void;
@@ -143,6 +163,12 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
   analyzerSummary: null,
   diskHealth: null,
   isLoadingHealth: false,
+  installedApps: null,
+  isLoadingApps: false,
+  isDeepScanningApps: false,
+  uninstallingAppId: null,
+  lastUninstallResult: null,
+  postUninstallLeftovers: null,
   isScanning: false,
   isCleaning: false,
   progress: null,
@@ -602,6 +628,176 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
       });
     } catch (e) {
       set({ isLoadingHealth: false, error: String(e) });
+    }
+  },
+
+  loadInstalledApps: async () => {
+    set({ isLoadingApps: true, error: null });
+    try {
+      const summary = await getInstalledApps();
+      set({ installedApps: summary, isLoadingApps: false });
+    } catch (e) {
+      set({ isLoadingApps: false, error: String(e) });
+    }
+  },
+
+  runDeepAppScanAction: async () => {
+    set({
+      isDeepScanningApps: true,
+      isScanning: true,
+      progress: {
+        phase: "apps_deep_catalog",
+        currentRule: "",
+        currentPath: "",
+        scannedItems: 0,
+        foundBytes: 0,
+        percent: 5,
+      },
+      error: null,
+    });
+    try {
+      const summary = await startDeepAppScan((ev) => set({ progress: ev }));
+      set({
+        installedApps: summary,
+        isDeepScanningApps: false,
+        isScanning: false,
+        progress: null,
+      });
+    } catch (e) {
+      set({
+        isDeepScanningApps: false,
+        isScanning: false,
+        progress: null,
+        error: String(e),
+      });
+    }
+  },
+
+  runUninstallApp: async (appId, quiet) => {
+    const prevSummary = get().installedApps;
+    const targetApp = prevSummary?.apps.find((a) => a.id === appId) ?? null;
+
+    set({
+      uninstallingAppId: appId,
+      lastUninstallResult: null,
+      postUninstallLeftovers: null,
+      error: null,
+    });
+    try {
+      const result = await uninstallApp(appId, quiet);
+      set({ uninstallingAppId: null, lastUninstallResult: result });
+
+      // Check for remaining leftovers of the uninstalled app
+      let leftoverItems: AppLeftoverItem[] = [];
+      if (result.success && targetApp) {
+        try {
+          leftoverItems = await scanAppLeftovers(
+            targetApp.name,
+            targetApp.publisher,
+            targetApp.installLocation
+          );
+        } catch {
+          // non-fatal
+        }
+      }
+
+      if (leftoverItems.length > 0 && targetApp) {
+        set({
+          postUninstallLeftovers: {
+            appName: targetApp.name,
+            items: leftoverItems,
+          },
+        });
+      }
+
+      // Refresh app catalog and disk/audit stats after uninstaller finishes
+      const [freshQuick] = await Promise.all([
+        getInstalledApps().catch(() => null),
+        get().refreshSystem(),
+      ]);
+
+      if (freshQuick) {
+        const current = get().installedApps;
+        if (current?.isDeepScan) {
+          // Preserve deep-scan metadata for surviving apps and remove the uninstalled app
+          const freshIds = new Set(freshQuick.apps.map((a) => a.id));
+          const updatedApps = current.apps.filter((a) => {
+            if (a.id === appId && result.success) return false;
+            if (a.source === "windows_store") return true;
+            return freshIds.has(a.id);
+          });
+          set({
+            installedApps: {
+              ...current,
+              apps: updatedApps,
+              totalApps: updatedApps.length,
+              totalKnownSizeBytes: updatedApps
+                .filter((a) => !a.isSystemComponent)
+                .reduce((sum, a) => sum + (a.totalFootprintBytes ?? a.estimatedSizeBytes ?? 0), 0),
+            },
+          });
+        } else {
+          set({ installedApps: freshQuick });
+        }
+      }
+      return result;
+    } catch (e) {
+      set({ uninstallingAppId: null, error: String(e) });
+      return null;
+    }
+  },
+
+  dismissUninstallResult: () => set({ lastUninstallResult: null }),
+  dismissPostUninstallLeftovers: () => set({ postUninstallLeftovers: null }),
+
+  removeCleanedAppPaths: (cleanedPaths) => {
+    if (cleanedPaths.size === 0) return;
+    const prev = get().installedApps;
+    if (prev) {
+      const nextOrphans = prev.orphanedLeftovers.filter((l) => !cleanedPaths.has(l.path));
+      const nextApps = prev.apps.map((app) => {
+        if (app.relatedPaths.length === 0) return app;
+        const kept = app.relatedPaths.filter((rp) => !cleanedPaths.has(rp.path));
+        if (kept.length === app.relatedPaths.length) return app;
+        const relatedDataBytes = kept.reduce((s, r) => s + r.sizeBytes, 0);
+        const installBase =
+          app.measuredInstallBytes !== null && app.estimatedSizeBytes !== null
+            ? Math.max(app.measuredInstallBytes, app.estimatedSizeBytes)
+            : app.measuredInstallBytes ?? app.estimatedSizeBytes;
+        const totalFootprintBytes =
+          installBase !== null
+            ? installBase + relatedDataBytes
+            : relatedDataBytes > 0
+            ? relatedDataBytes
+            : null;
+        return {
+          ...app,
+          relatedPaths: kept,
+          relatedDataBytes,
+          totalFootprintBytes,
+        };
+      });
+      set({
+        installedApps: {
+          ...prev,
+          apps: nextApps,
+          orphanedLeftovers: nextOrphans,
+          totalLeftoverBytes: nextOrphans.reduce((s, l) => s + l.sizeBytes, 0),
+          totalRelatedDataBytes: nextApps.reduce((s, a) => s + a.relatedDataBytes, 0),
+          totalKnownSizeBytes: nextApps
+            .filter((a) => !a.isSystemComponent)
+            .reduce((s, a) => s + (a.totalFootprintBytes ?? a.estimatedSizeBytes ?? 0), 0),
+        },
+      });
+    }
+
+    const prevPost = get().postUninstallLeftovers;
+    if (prevPost) {
+      const remaining = prevPost.items.filter((i) => !cleanedPaths.has(i.path));
+      set({
+        postUninstallLeftovers:
+          remaining.length > 0 ? { ...prevPost, items: remaining } : null,
+      });
     }
   },
 

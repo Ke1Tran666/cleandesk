@@ -13,6 +13,9 @@ const CleanerPage = lazy(() =>
 const DuplicateFinderPage = lazy(() =>
   import("@/pages/DuplicateFinderPage").then((m) => ({ default: m.DuplicateFinderPage }))
 );
+const AppsPage = lazy(() =>
+  import("@/pages/AppsPage").then((m) => ({ default: m.AppsPage }))
+);
 const StorageAnalyzerPage = lazy(() =>
   import("@/pages/StorageAnalyzerPage").then((m) => ({ default: m.StorageAnalyzerPage }))
 );
@@ -75,6 +78,7 @@ export default function App() {
               {activeTab === "smart" && <CleanerPage mode="smart" />}
               {activeTab === "dev_ai" && <CleanerPage mode="dev_ai" />}
               {activeTab === "duplicates" && <DuplicateFinderPage />}
+              {activeTab === "apps" && <AppsPage />}
               {activeTab === "analyzer" && <StorageAnalyzerPage />}
               {activeTab === "health" && <DiskHealthPage />}
               {activeTab === "roadmap" && <RoadmapPage />}
