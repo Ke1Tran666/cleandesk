@@ -538,8 +538,8 @@ fn collect_app_records(include_icons: bool) -> Vec<AppRecord> {
 
         let u16_count = (actual_len as usize) / 2;
         let mut wide = Vec::with_capacity(u16_count);
-        for chunk in buf[..u16_count * 2].chunks_exact(2) {
-            let unit = u16::from_le_bytes([chunk[0], chunk[1]]);
+        for chunk in buf[..u16_count * 2].as_chunks::<2>().0 {
+            let unit = u16::from_le_bytes(*chunk);
             if unit == 0 {
                 break;
             }
@@ -1055,7 +1055,7 @@ fn extract_windows_icon_png(path: &str, index: i32) -> Option<String> {
         };
 
         // Handle legacy 24-bit / masked icons where DI_NORMAL leaves alpha channel zeroed
-        if !rgba.is_empty() && !rgba.chunks_exact(4).any(|px| px[3] != 0) {
+        if !rgba.is_empty() && !rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0) {
             std::ptr::write_bytes(bits_ptr as *mut u8, 0xFF, byte_len);
             if DrawIconEx(
                 mem_dc,
@@ -1070,7 +1070,12 @@ fn extract_windows_icon_png(path: &str, index: i32) -> Option<String> {
             ) != 0
             {
                 let mask = &*slice_from_raw_parts(bits_ptr as *const u8, byte_len);
-                for (px, m) in rgba.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+                for (px, m) in rgba
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(mask.as_chunks::<4>().0.iter())
+                {
                     if m[0] == 0 && m[1] == 0 && m[2] == 0 {
                         px[3] = 255;
                     } else {
@@ -1088,12 +1093,12 @@ fn extract_windows_icon_png(path: &str, index: i32) -> Option<String> {
         DeleteDC(mem_dc);
         DestroyIcon(hicon);
 
-        if rgba.is_empty() || !rgba.chunks_exact(4).any(|px| px[3] != 0) {
+        if rgba.is_empty() || !rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0) {
             return None;
         }
 
         // Convert BGRA -> RGBA
-        for px in rgba.chunks_exact_mut(4) {
+        for px in rgba.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
 
