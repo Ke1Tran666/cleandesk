@@ -169,6 +169,17 @@ Pushing a `v*.*.*` tag triggers [.github/workflows/release.yml](.github/workflow
 
 ---
 
+## Support CleanDesk
+
+CleanDesk is 100% free, open-source (`GPL-3.0`), and ad-free. If it helps keep your computer clean and fast, you can support ongoing development with a coffee:
+
+| Bank Transfer (Techcombank · VietQR) | MoMo Wallet (Fund · VietQR) |
+| :---: | :---: |
+| <img src="docs/images/donates/donate-bank.jpg" width="260" alt="Techcombank VietQR - TRAN HUU HUNG"> | <img src="docs/images/donates/donate-momo.jpg" width="260" alt="MoMo VietQR - TRAN HUU HUNG"> |
+| **Techcombank** · `6110 3989 89`<br/>`TRAN HUU HUNG` | **MoMo (Dự án nhỏ)** · `PSG2634812800000008`<br/>`TRAN HUU HUNG` |
+
+---
+
 ## Documentation & License
 
 - **Release History:** [CHANGELOG.md](CHANGELOG.md)

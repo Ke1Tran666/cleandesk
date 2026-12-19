@@ -1,3 +1,4 @@
+mod backdrop;
 mod commands;
 mod memory;
 mod permissions;
@@ -30,6 +31,13 @@ pub fn run() {
         })
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
+                let initial_cfg = cleaner_core::config::load_config();
+                backdrop::apply_window_backdrop(
+                    &window,
+                    initial_cfg.theme != "light",
+                    &initial_cfg.surface_style,
+                );
+
                 let state = app.state::<AppState>();
                 let pid_store = Arc::clone(&state.webview_browser_pid);
                 memory::configure_low_memory_webview(&window, Arc::clone(&pid_store));
@@ -93,6 +101,7 @@ pub fn run() {
             commands::start_deep_app_scan,
             commands::scan_app_leftovers_cmd,
             commands::uninstall_app_cmd,
+            commands::set_window_appearance,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CleanDesk application");

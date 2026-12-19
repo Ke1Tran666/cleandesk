@@ -1,5 +1,11 @@
 import { create } from "zustand";
-import { applyThemeToDocument, getInitialStoredTheme } from "@/lib/theme";
+import {
+  applySurfaceStyleToDocument,
+  applyThemeToDocument,
+  getInitialStoredSurfaceStyle,
+  getInitialStoredTheme,
+  normalizeSurfaceStyle,
+} from "@/lib/theme";
 import {
   cancelOperation,
   getAuditLogs,
@@ -136,6 +142,7 @@ interface CleanerState {
 const fallbackConfig: AppConfig = {
   language: "vi",
   theme: getInitialStoredTheme(),
+  surfaceStyle: getInitialStoredSurfaceStyle(),
   projectRoots: [],
   whitelistPaths: [],
   staleArtifactDays: 14,
@@ -201,7 +208,9 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
       ]);
       const normalizedTheme =
         cfg.theme === "light" || cfg.theme === "system" ? cfg.theme : "dark";
+      const normalizedSurface = normalizeSurfaceStyle(cfg.surfaceStyle);
       applyThemeToDocument(normalizedTheme);
+      applySurfaceStyleToDocument(normalizedSurface);
       set({
         platform,
         disks,
@@ -210,6 +219,7 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
           ...cfg,
           language: cfg.language === "en" ? "en" : "vi",
           theme: normalizedTheme,
+          surfaceStyle: normalizedSurface,
         },
         auditLogs,
         error: null,
@@ -229,9 +239,12 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
   },
 
   saveAppConfig: async (next) => {
-    applyThemeToDocument(next.theme);
-    set({ config: next });
-    await updateConfig(next);
+    const normalizedSurface = normalizeSurfaceStyle(next.surfaceStyle);
+    const sanitized: AppConfig = { ...next, surfaceStyle: normalizedSurface };
+    applyThemeToDocument(sanitized.theme);
+    applySurfaceStyleToDocument(normalizedSurface);
+    set({ config: sanitized });
+    await updateConfig(sanitized);
   },
 
   addWhitelistPath: async (path) => {

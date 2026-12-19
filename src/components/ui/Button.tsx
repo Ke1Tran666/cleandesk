@@ -33,9 +33,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 rounded-lg px-3 text-[13px] gap-1.5",
-  md: "h-9.5 rounded-xl px-4 text-[13.5px] gap-2",
-  lg: "h-11 rounded-xl px-5 text-sm gap-2",
+  sm: "h-8 rounded-[9px] px-3 text-[13px] gap-1.5",
+  md: "h-9 rounded-[10px] px-3.5 text-[13.5px] gap-2",
+  lg: "h-10.5 rounded-[11px] px-4.5 text-sm gap-2",
 };
 
 export function Button({
@@ -50,7 +50,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-45",
+        "inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-all duration-150 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100",
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className

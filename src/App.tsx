@@ -3,7 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Sidebar } from "@/components/Sidebar";
 import { Banner } from "@/components/ui/Banner";
-import { applyThemeToDocument } from "@/lib/theme";
+import { applySurfaceStyleToDocument, applyThemeToDocument } from "@/lib/theme";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { useCleanerStore } from "@/stores/useCleanerStore";
 
@@ -30,11 +30,12 @@ const SettingsPage = lazy(() =>
 );
 
 export default function App() {
-  const { activeTab, uiMode, theme, bootstrap, error } = useCleanerStore(
+  const { activeTab, uiMode, theme, surfaceStyle, bootstrap, error } = useCleanerStore(
     useShallow((s) => ({
       activeTab: s.activeTab,
       uiMode: s.uiMode,
       theme: s.config.theme,
+      surfaceStyle: s.config.surfaceStyle,
       bootstrap: s.bootstrap,
       error: s.error,
     }))
@@ -53,8 +54,12 @@ export default function App() {
     return () => mq.removeEventListener("change", onChange);
   }, [theme]);
 
+  useEffect(() => {
+    applySurfaceStyleToDocument(surfaceStyle);
+  }, [surfaceStyle]);
+
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-surface-canvas text-fg-primary transition-colors duration-150">
+    <div className="app-shell-canvas flex h-screen w-screen overflow-hidden bg-surface-canvas text-fg-primary transition-colors duration-200">
       <Sidebar />
       <main className="flex-1 overflow-y-auto px-8 py-7">
         <div

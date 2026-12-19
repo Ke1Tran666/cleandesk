@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   Activity,
@@ -6,6 +6,7 @@ import {
   CopyCheck,
   Cpu,
   HardDrive,
+  Heart,
   Languages,
   Monitor,
   Moon,
@@ -25,6 +26,10 @@ import { translations } from "@/i18n/translations";
 import { cn } from "@/lib/cn";
 import { type NavTab, useCleanerStore } from "@/stores/useCleanerStore";
 import type { ThemePreference } from "@/types/cleaner";
+
+const DonatePopover = lazy(() =>
+  import("@/components/DonateModal").then((m) => ({ default: m.DonatePopover }))
+);
 
 interface NavItem {
   id: NavTab;
@@ -78,6 +83,7 @@ export function Sidebar() {
 
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [rail, setRail] = useState(false);
+  const [donateOpen, setDonateOpen] = useState(false);
 
   const isAdvanced = uiMode === "advanced";
 
@@ -127,7 +133,7 @@ export function Sidebar() {
   const isBusy = isScanning || isCleaning || Boolean(uninstallingAppId);
   const busyTab: NavTab | null = !isBusy
     ? null
-    : uninstallingAppId || progressPhase?.startsWith("apps_deep_")
+    : uninstallingAppId
     ? "apps"
     : progressPhase?.startsWith("dup_")
     ? "duplicates"
@@ -212,7 +218,7 @@ export function Sidebar() {
   return (
     <aside
       className={cn(
-        "flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-sidebar py-5 transition-[width] duration-180",
+        "relative z-30 flex h-full shrink-0 flex-col border-r border-border-subtle bg-surface-sidebar py-5 backdrop-blur-xl transition-[width] duration-180 select-none",
         rail ? "w-18 px-2.5" : "w-66 px-4"
       )}
     >
@@ -361,6 +367,24 @@ export function Sidebar() {
 
       {/* Footer Controls */}
       <div className="mt-4 space-y-2.5 border-t border-border-subtle pt-3.5">
+        <button
+          type="button"
+          onClick={() => setDonateOpen((prev) => !prev)}
+          aria-expanded={donateOpen}
+          aria-label={t.donate.sidebarCta}
+          title={t.donate.sidebarCta}
+          className={cn(
+            "flex h-9 w-full items-center justify-center gap-2 rounded-xl border text-xs font-semibold shadow-card transition-colors",
+            donateOpen
+              ? "border-risk-danger-border bg-risk-danger-soft text-risk-danger-fg ring-1 ring-risk-danger-border/60"
+              : "border-risk-danger-border/70 bg-risk-danger-soft/60 text-risk-danger-fg hover:border-risk-danger-border hover:bg-risk-danger-soft",
+            rail ? "px-2" : "px-3"
+          )}
+        >
+          <Heart className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          {!rail && <span className="truncate">{t.donate.sidebarCta}</span>}
+        </button>
+
         <div className={cn("flex gap-2", rail && "flex-col")}>
           <button
             type="button"
@@ -394,6 +418,12 @@ export function Sidebar() {
           </div>
         )}
       </div>
+
+      {donateOpen && (
+        <Suspense fallback={null}>
+          <DonatePopover lang={config.language} leftOffset={rail ? 84 : 276} />
+        </Suspense>
+      )}
     </aside>
   );
 }

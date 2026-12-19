@@ -169,6 +169,17 @@ Khi đẩy tag `v*.*.*` lên GitHub, workflow [.github/workflows/release.yml](.g
 
 ---
 
+## Ủng hộ phát triển CleanDesk
+
+CleanDesk hoàn toàn miễn phí, mã nguồn mở (`GPL-3.0`) và không quảng cáo. Nếu CleanDesk giúp máy tính của bạn gọn gàng hơn, bạn có thể mời tác giả một ly cà phê để tiếp thêm động lực phát triển:
+
+| Chuyển khoản Ngân hàng (Techcombank · VietQR) | Ví MoMo (Quỹ Dự án nhỏ · VietQR) |
+| :---: | :---: |
+| <img src="docs/images/donates/donate-bank.jpg" width="260" alt="Techcombank VietQR - TRAN HUU HUNG"> | <img src="docs/images/donates/donate-momo.jpg" width="260" alt="MoMo VietQR - TRAN HUU HUNG"> |
+| **Techcombank** · `6110 3989 89`<br/>`TRAN HUU HUNG` | **MoMo (Dự án nhỏ)** · `PSG2634812800000008`<br/>`TRAN HUU HUNG` |
+
+---
+
 ## Tài liệu liên quan & Giấy phép
 
 - **Lịch sử phiên bản (Changelog):** [CHANGELOG.md](CHANGELOG.md)

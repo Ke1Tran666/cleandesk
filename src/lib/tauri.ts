@@ -157,6 +157,20 @@ export async function uninstallApp(appId: string, quiet: boolean): Promise<Unins
   return invoke<UninstallAppResult>("uninstall_app_cmd", { appId, quiet });
 }
 
+export async function setWindowAppearance(
+  theme: "dark" | "light",
+  surfaceStyle?: string
+): Promise<void> {
+  try {
+    await invoke<void>("set_window_appearance", {
+      theme,
+      surfaceStyle: surfaceStyle ?? "default",
+    });
+  } catch {
+    // Ignore when running outside Tauri desktop runtime (e.g. Vite browser preview)
+  }
+}
+
 export async function pickFolder(): Promise<string | null> {
   const result = await open({ directory: true, multiple: false });
   return typeof result === "string" ? result : null;

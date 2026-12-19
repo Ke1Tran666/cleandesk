@@ -103,11 +103,13 @@ export interface PlatformInfo {
 }
 
 export type ThemePreference = "dark" | "light" | "system";
+export type SurfaceStyle = "default" | "glass" | "crystal" | "frosted";
 export type UiMode = "basic" | "advanced";
 
 export interface AppConfig {
   language: "vi" | "en";
   theme: ThemePreference;
+  surfaceStyle: SurfaceStyle;
   projectRoots: string[];
   whitelistPaths: string[];
   staleArtifactDays: number;

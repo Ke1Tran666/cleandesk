@@ -145,7 +145,7 @@ export function StickyActionBar({ left, right, className }: StickyActionBarProps
   return (
     <div
       className={cn(
-        "sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-default bg-surface-card px-5 py-3.5 shadow-popover",
+        "sticky bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-default bg-surface-elevated px-5 py-3.5 shadow-popover backdrop-blur-xl",
         className
       )}
     >

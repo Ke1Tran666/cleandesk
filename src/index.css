@@ -1,30 +1,34 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   CleanDesk Calm Design System — Apple Settings / Notion + Violet-Blue Aura
+   CleanDesk Calm Design System — Crisp Native Desktop (Dark & Light)
    ========================================================================== */
 
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Calm Dark Surfaces (subtle violet-slate warmth, minimal visual noise) */
-  --surface-canvas: #0e1017;
-  --surface-sidebar: #131520;
-  --surface-card: #181b28;
-  --surface-elevated: #1e2233;
-  --surface-subtle: #202436;
-  --surface-hover: #272c42;
-  --surface-overlay: rgba(8, 10, 18, 0.72);
-  --track-bg: #262b40;
+  /* Translucent Dark Surfaces (reveals native OS frosted blur) */
+  --surface-canvas: rgba(14, 16, 24, 0.72);
+  --surface-sidebar: rgba(19, 22, 34, 0.56);
+  --surface-card: rgba(24, 28, 42, 0.68);
+  --surface-elevated: rgba(30, 35, 53, 0.88);
+  --surface-subtle: rgba(255, 255, 255, 0.055);
+  --surface-hover: rgba(255, 255, 255, 0.09);
+  --surface-overlay: rgba(8, 10, 18, 0.62);
+  --track-bg: rgba(255, 255, 255, 0.11);
+  --fallback-backdrop:
+    radial-gradient(ellipse 75% 65% at 12% 10%, rgba(124, 58, 237, 0.28), transparent 62%),
+    radial-gradient(ellipse 65% 60% at 88% 82%, rgba(37, 99, 235, 0.22), transparent 60%),
+    linear-gradient(160deg, #0b0d16 0%, #121524 55%, #0c101c 100%);
 
   /* Foreground (WCAG AA/AAA) */
   --fg-primary: #f4f5fa;
   --fg-secondary: #a8afc7;
   --fg-muted: #848ca8;
 
-  /* Ultra-light hairlines (Apple/Notion calm) */
-  --border-subtle: rgba(255, 255, 255, 0.07);
+  /* Clean Subtle Borders */
+  --border-subtle: rgba(255, 255, 255, 0.075);
   --border-default: rgba(255, 255, 255, 0.13);
   --border-strong: rgba(255, 255, 255, 0.22);
 
@@ -75,11 +79,11 @@
   --violet-soft: rgba(168, 85, 247, 0.15);
   --violet-border: rgba(192, 132, 252, 0.3);
 
-  /* Focus & Soft Elevation */
+  /* Focus & Clean Elevation */
   --focus-ring: #a78bfa;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
-  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.55);
-  --shadow-cta: 0 6px 20px -4px rgba(124, 58, 237, 0.45);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22);
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.52);
+  --shadow-cta: 0 6px 18px -4px rgba(124, 58, 237, 0.45);
 
   /* Console */
   --console-bg: #0b0d14;
@@ -87,30 +91,34 @@
   --console-fg: #cbd5e1;
 
   /* Scrollbar */
-  --scrollbar-thumb: rgba(168, 175, 199, 0.2);
-  --scrollbar-thumb-hover: rgba(168, 175, 199, 0.38);
+  --scrollbar-thumb: rgba(168, 175, 199, 0.22);
+  --scrollbar-thumb-hover: rgba(168, 175, 199, 0.4);
 }
 
 [data-theme="light"] {
   color-scheme: light;
 
-  /* Calm Light Surfaces (Apple Settings / Notion clean white & airy neutral) */
-  --surface-canvas: #f7f8fc;
-  --surface-sidebar: #f1f3f9;
-  --surface-card: #ffffff;
-  --surface-elevated: #ffffff;
-  --surface-subtle: #f3f5fa;
-  --surface-hover: #ebeef7;
-  --surface-overlay: rgba(15, 23, 42, 0.36);
-  --track-bg: #e5e8f2;
+  /* Translucent Light Surfaces (reveals native OS frosted blur) */
+  --surface-canvas: rgba(246, 247, 251, 0.74);
+  --surface-sidebar: rgba(238, 241, 247, 0.58);
+  --surface-card: rgba(255, 255, 255, 0.78);
+  --surface-elevated: rgba(255, 255, 255, 0.9);
+  --surface-subtle: rgba(20, 23, 38, 0.045);
+  --surface-hover: rgba(20, 23, 38, 0.07);
+  --surface-overlay: rgba(15, 23, 42, 0.32);
+  --track-bg: rgba(20, 23, 38, 0.09);
+  --fallback-backdrop:
+    radial-gradient(ellipse 75% 65% at 10% 10%, rgba(167, 139, 250, 0.24), transparent 60%),
+    radial-gradient(ellipse 65% 60% at 90% 85%, rgba(96, 165, 250, 0.2), transparent 60%),
+    linear-gradient(160deg, #eef2ff 0%, #f8fafc 55%, #eff6ff 100%);
 
   /* Foreground (WCAG AA >= 4.7:1) */
   --fg-primary: #141726;
   --fg-secondary: #4e556e;
   --fg-muted: #666e88;
 
-  /* Subtle Apple-like borders */
-  --border-subtle: rgba(20, 23, 38, 0.07);
+  /* Subtle Clean Borders */
+  --border-subtle: rgba(20, 23, 38, 0.075);
   --border-default: rgba(20, 23, 38, 0.13);
   --border-strong: rgba(20, 23, 38, 0.24);
 
@@ -128,7 +136,7 @@
   --accent-solid-hover: #5b21b6;
   --accent-on-solid: #ffffff;
   --accent-fg: #5b21b6;
-  --accent-soft: rgba(109, 40, 217, 0.08);
+  --accent-soft: rgba(109, 40, 217, 0.085);
   --accent-soft-hover: rgba(109, 40, 217, 0.14);
   --accent-border: rgba(109, 40, 217, 0.22);
 
@@ -164,7 +172,7 @@
   /* Focus & Soft Elevation */
   --focus-ring: #6d28d9;
   --shadow-card: 0 1px 2px rgba(20, 23, 38, 0.04), 0 4px 14px rgba(20, 23, 38, 0.025);
-  --shadow-popover: 0 14px 36px rgba(20, 23, 38, 0.12);
+  --shadow-popover: 0 14px 36px rgba(20, 23, 38, 0.14);
   --shadow-cta: 0 6px 18px -4px rgba(109, 40, 217, 0.35);
 
   /* Console */
@@ -177,9 +185,201 @@
   --scrollbar-thumb-hover: rgba(78, 85, 110, 0.4);
 }
 
+/* ==========================================================================
+   Surface Material Themes: Thủy tinh (Glass), Pha lê (Crystal), Bóng mờ (Frosted)
+   ========================================================================== */
+
+/* 1. Thủy tinh (Glass) — Liquid translucent glass with luminous top rim */
+:root[data-surface="glass"],
+[data-theme="dark"][data-surface="glass"] {
+  --surface-canvas: rgba(12, 16, 28, 0.34);
+  --surface-sidebar: rgba(16, 22, 38, 0.32);
+  --surface-card: rgba(24, 32, 54, 0.4);
+  --surface-elevated: rgba(22, 29, 48, 0.72);
+  --surface-subtle: rgba(255, 255, 255, 0.08);
+  --surface-hover: rgba(255, 255, 255, 0.13);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-default: rgba(255, 255, 255, 0.22);
+  --border-strong: rgba(255, 255, 255, 0.34);
+  --shadow-card:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+    0 10px 30px -12px rgba(0, 0, 0, 0.46);
+  --shadow-popover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.26),
+    0 20px 48px rgba(0, 0, 0, 0.58);
+  --fallback-backdrop:
+    radial-gradient(ellipse 70% 60% at 15% 15%, rgba(139, 92, 246, 0.42), transparent 60%),
+    radial-gradient(ellipse 65% 58% at 85% 20%, rgba(56, 189, 248, 0.32), transparent 58%),
+    radial-gradient(ellipse 60% 60% at 70% 88%, rgba(59, 130, 246, 0.3), transparent 62%),
+    linear-gradient(155deg, #090d1a 0%, #10172b 52%, #0a1020 100%);
+  --surface-blur: blur(18px) saturate(180%);
+  --surface-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.015) 38%,
+    transparent 100%
+  );
+}
+
+[data-theme="light"][data-surface="glass"] {
+  --surface-canvas: rgba(246, 250, 255, 0.36);
+  --surface-sidebar: rgba(242, 247, 255, 0.34);
+  --surface-card: rgba(255, 255, 255, 0.48);
+  --surface-elevated: rgba(255, 255, 255, 0.78);
+  --surface-subtle: rgba(255, 255, 255, 0.42);
+  --surface-hover: rgba(255, 255, 255, 0.65);
+  --border-subtle: rgba(255, 255, 255, 0.58);
+  --border-default: rgba(148, 163, 184, 0.34);
+  --border-strong: rgba(100, 116, 139, 0.42);
+  --shadow-card:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.88),
+    0 10px 26px -10px rgba(15, 23, 42, 0.12);
+  --shadow-popover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 18px 42px rgba(15, 23, 42, 0.18);
+  --fallback-backdrop:
+    radial-gradient(ellipse 70% 60% at 14% 14%, rgba(167, 139, 250, 0.36), transparent 60%),
+    radial-gradient(ellipse 65% 58% at 86% 18%, rgba(125, 211, 252, 0.36), transparent 58%),
+    radial-gradient(ellipse 65% 60% at 72% 88%, rgba(147, 197, 253, 0.32), transparent 62%),
+    linear-gradient(155deg, #e8f0ff 0%, #f5f8ff 52%, #e6f4ff 100%);
+  --surface-blur: blur(18px) saturate(180%);
+  --surface-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.12) 40%,
+    transparent 100%
+  );
+}
+
+/* 2. Pha lê (Crystal) — High-clarity faceted prism with crisp bevel highlights */
+:root[data-surface="crystal"],
+[data-theme="dark"][data-surface="crystal"] {
+  --surface-canvas: rgba(10, 16, 32, 0.28);
+  --surface-sidebar: rgba(14, 22, 44, 0.3);
+  --surface-card: rgba(20, 32, 60, 0.36);
+  --surface-elevated: rgba(18, 28, 52, 0.74);
+  --surface-subtle: rgba(186, 230, 253, 0.08);
+  --surface-hover: rgba(186, 230, 253, 0.14);
+  --border-subtle: rgba(186, 230, 253, 0.24);
+  --border-default: rgba(196, 181, 253, 0.34);
+  --border-strong: rgba(224, 242, 254, 0.48);
+  --shadow-card:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.34),
+    inset -1px -1px 0 0 rgba(125, 211, 252, 0.16),
+    0 12px 32px -12px rgba(2, 6, 23, 0.56);
+  --shadow-popover:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.4),
+    inset -1px -1px 0 0 rgba(167, 139, 250, 0.22),
+    0 22px 52px rgba(2, 6, 23, 0.65);
+  --fallback-backdrop:
+    radial-gradient(ellipse 60% 55% at 8% 12%, rgba(56, 189, 248, 0.42), transparent 58%),
+    radial-gradient(ellipse 55% 50% at 92% 16%, rgba(192, 132, 252, 0.4), transparent 56%),
+    radial-gradient(ellipse 58% 52% at 52% 95%, rgba(244, 114, 182, 0.22), transparent 60%),
+    linear-gradient(145deg, #060b18 0%, #0d1630 50%, #0a1026 100%);
+  --surface-blur: blur(11px) saturate(215%) contrast(1.06);
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(125, 211, 252, 0.06) 28%,
+    transparent 52%,
+    rgba(196, 181, 253, 0.08) 100%
+  );
+}
+
+[data-theme="light"][data-surface="crystal"] {
+  --surface-canvas: rgba(240, 248, 255, 0.32);
+  --surface-sidebar: rgba(236, 246, 255, 0.3);
+  --surface-card: rgba(255, 255, 255, 0.44);
+  --surface-elevated: rgba(255, 255, 255, 0.78);
+  --surface-subtle: rgba(224, 242, 254, 0.48);
+  --surface-hover: rgba(224, 242, 254, 0.72);
+  --border-subtle: rgba(147, 197, 253, 0.44);
+  --border-default: rgba(129, 140, 248, 0.38);
+  --border-strong: rgba(99, 102, 241, 0.48);
+  --shadow-card:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset -1px -1px 0 0 rgba(147, 197, 253, 0.34),
+    0 10px 28px -10px rgba(30, 58, 138, 0.14);
+  --shadow-popover:
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.98),
+    inset -1px -1px 0 0 rgba(167, 139, 250, 0.3),
+    0 20px 44px rgba(30, 58, 138, 0.18);
+  --fallback-backdrop:
+    radial-gradient(ellipse 62% 55% at 10% 10%, rgba(125, 211, 252, 0.45), transparent 58%),
+    radial-gradient(ellipse 58% 52% at 90% 18%, rgba(196, 181, 253, 0.42), transparent 56%),
+    radial-gradient(ellipse 56% 52% at 52% 94%, rgba(251, 207, 232, 0.3), transparent 60%),
+    linear-gradient(145deg, #e0f2fe 0%, #f5f3ff 50%, #ecfeff 100%);
+  --surface-blur: blur(11px) saturate(215%) contrast(1.04);
+  --surface-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(186, 230, 253, 0.22) 30%,
+    transparent 55%,
+    rgba(221, 214, 254, 0.24) 100%
+  );
+}
+
+/* 3. Bóng mờ (Frosted) — Velvety matte acrylic mist with deep soft blur & grain */
+:root[data-surface="frosted"],
+[data-theme="dark"][data-surface="frosted"] {
+  --surface-canvas: rgba(17, 19, 27, 0.62);
+  --surface-sidebar: rgba(21, 24, 34, 0.56);
+  --surface-card: rgba(27, 31, 44, 0.66);
+  --surface-elevated: rgba(31, 35, 50, 0.88);
+  --surface-subtle: rgba(255, 255, 255, 0.06);
+  --surface-hover: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-default: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.24);
+  --shadow-card:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
+    0 6px 20px -8px rgba(0, 0, 0, 0.34);
+  --shadow-popover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.09),
+    0 18px 42px rgba(0, 0, 0, 0.5);
+  --fallback-backdrop:
+    radial-gradient(ellipse 80% 70% at 20% 15%, rgba(100, 116, 139, 0.22), transparent 65%),
+    radial-gradient(ellipse 75% 65% at 85% 85%, rgba(99, 102, 241, 0.18), transparent 65%),
+    linear-gradient(160deg, #10121a 0%, #171a26 55%, #121520 100%);
+  --surface-blur: blur(30px) saturate(125%);
+  --surface-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.035) 0%,
+    transparent 50%
+  );
+}
+
+[data-theme="light"][data-surface="frosted"] {
+  --surface-canvas: rgba(242, 244, 249, 0.68);
+  --surface-sidebar: rgba(235, 238, 245, 0.62);
+  --surface-card: rgba(252, 253, 255, 0.74);
+  --surface-elevated: rgba(255, 255, 255, 0.9);
+  --surface-subtle: rgba(20, 23, 38, 0.045);
+  --surface-hover: rgba(20, 23, 38, 0.075);
+  --border-subtle: rgba(20, 23, 38, 0.085);
+  --border-default: rgba(20, 23, 38, 0.14);
+  --border-strong: rgba(20, 23, 38, 0.24);
+  --shadow-card:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.72),
+    0 6px 18px -8px rgba(15, 23, 42, 0.09);
+  --shadow-popover:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.8),
+    0 16px 38px rgba(15, 23, 42, 0.14);
+  --fallback-backdrop:
+    radial-gradient(ellipse 80% 70% at 20% 15%, rgba(148, 163, 184, 0.2), transparent 65%),
+    radial-gradient(ellipse 75% 65% at 85% 85%, rgba(165, 180, 252, 0.18), transparent 65%),
+    linear-gradient(160deg, #eceff5 0%, #f4f6fa 55%, #edf0f7 100%);
+  --surface-blur: blur(30px) saturate(125%);
+  --surface-sheen: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.36) 0%,
+    transparent 50%
+  );
+}
+
 @theme inline {
-  --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", Roboto, system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   --color-surface-canvas: var(--surface-canvas);
   --color-surface-sidebar: var(--surface-sidebar);
@@ -256,6 +456,101 @@
   background-image: var(--hero-aura);
 }
 
+/* Apply backdrop blur & subtle specular sheen when a surface material is active */
+[data-surface="glass"] .bg-surface-sidebar,
+[data-surface="glass"] .bg-surface-card,
+[data-surface="glass"] .bg-surface-elevated,
+[data-surface="crystal"] .bg-surface-sidebar,
+[data-surface="crystal"] .bg-surface-card,
+[data-surface="crystal"] .bg-surface-elevated,
+[data-surface="frosted"] .bg-surface-sidebar,
+[data-surface="frosted"] .bg-surface-card,
+[data-surface="frosted"] .bg-surface-elevated {
+  -webkit-backdrop-filter: var(--surface-blur);
+  backdrop-filter: var(--surface-blur);
+}
+
+[data-surface="glass"] .bg-surface-card:not(.bg-hero-aura),
+[data-surface="crystal"] .bg-surface-card:not(.bg-hero-aura),
+[data-surface="crystal"] .bg-surface-sidebar,
+[data-surface="frosted"] .bg-surface-card:not(.bg-hero-aura) {
+  background-image: var(--surface-sheen);
+}
+
+[data-surface="glass"] .bg-surface-card.bg-hero-aura,
+[data-surface="crystal"] .bg-surface-card.bg-hero-aura,
+[data-surface="frosted"] .bg-surface-card.bg-hero-aura {
+  background-image: var(--surface-sheen), var(--hero-aura);
+}
+
+/* Soft ambient atmospheric layer behind translucent surfaces */
+.app-shell-canvas {
+  position: relative;
+}
+
+[data-surface="glass"] .app-shell-canvas::before,
+[data-surface="crystal"] .app-shell-canvas::before,
+[data-surface="frosted"] .app-shell-canvas::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+[data-surface="glass"] .app-shell-canvas::before {
+  background:
+    radial-gradient(ellipse 60% 50% at 18% 8%, rgba(124, 58, 237, 0.14), transparent 62%),
+    radial-gradient(ellipse 55% 48% at 86% 88%, rgba(56, 189, 248, 0.12), transparent 60%);
+}
+
+[data-surface="crystal"] .app-shell-canvas::before {
+  background:
+    radial-gradient(ellipse 55% 45% at 10% 6%, rgba(56, 189, 248, 0.18), transparent 58%),
+    radial-gradient(ellipse 52% 46% at 92% 14%, rgba(192, 132, 252, 0.16), transparent 58%),
+    radial-gradient(ellipse 50% 45% at 62% 96%, rgba(244, 114, 182, 0.09), transparent 58%);
+}
+
+[data-surface="frosted"] .app-shell-canvas::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  opacity: 0.045;
+}
+
+.app-shell-canvas > * {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-surface="glass"] .bg-surface-sidebar,
+  [data-surface="glass"] .bg-surface-card,
+  [data-surface="glass"] .bg-surface-elevated,
+  [data-surface="crystal"] .bg-surface-sidebar,
+  [data-surface="crystal"] .bg-surface-card,
+  [data-surface="crystal"] .bg-surface-elevated,
+  [data-surface="frosted"] .bg-surface-sidebar,
+  [data-surface="frosted"] .bg-surface-card,
+  [data-surface="frosted"] .bg-surface-elevated {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-dialog-in {
+  animation: dialog-in 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @layer base {
   html,
   body,
@@ -263,8 +558,12 @@
     height: 100%;
     overflow: hidden;
     font-family: var(--font-sans);
-    background-color: var(--surface-canvas);
+    background: transparent;
     color: var(--fg-primary);
+  }
+
+  html:not([data-desktop="true"]) body {
+    background: var(--fallback-backdrop);
   }
 
   button:not(:disabled),

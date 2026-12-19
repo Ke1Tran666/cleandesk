@@ -149,7 +149,7 @@ export function RiskFilterDropdown({
       {open && (
         <div
           role="listbox"
-          className="absolute left-0 z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-border-default bg-surface-elevated p-1.5 shadow-popover"
+          className="absolute left-0 z-40 mt-1.5 w-56 overflow-hidden rounded-xl border border-border-default bg-surface-elevated p-1.5 shadow-popover backdrop-blur-xl"
         >
           {options.map((opt, idx) => {
             const Icon = opt.icon;

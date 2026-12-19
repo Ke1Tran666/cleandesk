@@ -3,11 +3,17 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
+fn default_surface_style() -> String {
+    "default".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
     pub language: String,
     pub theme: String,
+    #[serde(default = "default_surface_style")]
+    pub surface_style: String,
     pub project_roots: Vec<String>,
     pub whitelist_paths: Vec<String>,
     pub stale_artifact_days: u64,
@@ -30,6 +36,7 @@ impl Default for AppConfig {
         Self {
             language: "vi".to_string(),
             theme: "dark".to_string(),
+            surface_style: default_surface_style(),
             project_roots: default_roots,
             whitelist_paths: Vec::new(),
             stale_artifact_days: 14,
@@ -75,4 +82,25 @@ pub fn save_config(config: &AppConfig) -> Result<(), String> {
     let json = serde_json::to_string_pretty(config)
         .map_err(|e| format!("Failed to serialize config: {e}"))?;
     fs::write(&path, json).map_err(|e| format!("Failed to write config: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_legacy_config_without_surface_style() {
+        let legacy = r#"{
+            "language": "vi",
+            "theme": "dark",
+            "projectRoots": ["D:\\Projects"],
+            "whitelistPaths": ["D:\\Safe"],
+            "staleArtifactDays": 14,
+            "maxProjectScanDepth": 5,
+            "checkUpdatesOnStart": true
+        }"#;
+        let parsed: AppConfig = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.surface_style, "default");
+        assert_eq!(parsed.whitelist_paths, vec!["D:\\Safe"]);
+    }
 }

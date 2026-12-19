@@ -4,10 +4,16 @@ import {
   BookOpen,
   Check,
   ChevronRight,
+  CloudFog,
+  Droplets,
   FileText,
   FolderPlus,
+  Gem,
+  Heart,
+  Layers,
   Monitor,
   Moon,
+  QrCode,
   RefreshCw,
   Scale,
   Shield,
@@ -23,10 +29,13 @@ import { translations } from "@/i18n/translations";
 import { cn } from "@/lib/cn";
 import { checkForAppUpdate, pickFolder } from "@/lib/tauri";
 import { useCleanerStore } from "@/stores/useCleanerStore";
-import type { ThemePreference } from "@/types/cleaner";
+import type { SurfaceStyle, ThemePreference } from "@/types/cleaner";
 
 const PolicyModal = lazy(() =>
   import("@/components/PolicyModal").then((m) => ({ default: m.PolicyModal }))
+);
+const DonateModal = lazy(() =>
+  import("@/components/DonateModal").then((m) => ({ default: m.DonateModal }))
 );
 
 export function SettingsPage() {
@@ -48,6 +57,7 @@ export function SettingsPage() {
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [openPolicy, setOpenPolicy] = useState<PolicyTab | null>(null);
+  const [donateMethod, setDonateMethod] = useState<"bank" | "momo" | null>(null);
   const policies = policyDocuments[config.language];
 
   const handleAddProjectRoot = async () => {
@@ -106,6 +116,56 @@ export function SettingsPage() {
     { value: "light", label: t.common.themeLight, icon: Sun },
     { value: "dark", label: t.common.themeDark, icon: Moon },
     { value: "system", label: t.common.themeSystem, icon: Monitor },
+  ];
+
+  const surfaceOptions: {
+    value: SurfaceStyle;
+    label: string;
+    desc: string;
+    icon: typeof Layers;
+    previewBg: string;
+    previewPanel: string;
+  }[] = [
+    {
+      value: "default",
+      label: t.common.surfaceDefault,
+      desc: t.common.surfaceDefaultDesc,
+      icon: Layers,
+      previewBg:
+        "bg-gradient-to-br from-slate-800 via-slate-900 to-indigo-950",
+      previewPanel:
+        "bg-slate-800/90 border-white/15 shadow-sm",
+    },
+    {
+      value: "glass",
+      label: t.common.surfaceGlass,
+      desc: t.common.surfaceGlassDesc,
+      icon: Droplets,
+      previewBg:
+        "bg-gradient-to-br from-violet-600/80 via-blue-600/70 to-cyan-500/75",
+      previewPanel:
+        "bg-white/20 border-white/45 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]",
+    },
+    {
+      value: "crystal",
+      label: t.common.surfaceCrystal,
+      desc: t.common.surfaceCrystalDesc,
+      icon: Gem,
+      previewBg:
+        "bg-gradient-to-tr from-sky-500/80 via-indigo-500/75 to-fuchsia-500/75",
+      previewPanel:
+        "bg-gradient-to-br from-white/35 via-sky-200/15 to-violet-300/25 border-sky-100/70 backdrop-blur-sm shadow-[inset_1px_1px_0_rgba(255,255,255,0.85),inset_-1px_-1px_0_rgba(125,211,252,0.45)]",
+    },
+    {
+      value: "frosted",
+      label: t.common.surfaceFrosted,
+      desc: t.common.surfaceFrostedDesc,
+      icon: CloudFog,
+      previewBg:
+        "bg-gradient-to-br from-slate-500/70 via-slate-600/70 to-indigo-800/70",
+      previewPanel:
+        "bg-slate-900/55 border-white/20 backdrop-blur-xl shadow-inner",
+    },
   ];
 
   return (
@@ -193,6 +253,94 @@ export function SettingsPage() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Surface Material Row (Default / Glass / Crystal / Frosted) */}
+          <div className="space-y-3 px-5 py-4">
+            <div>
+              <p className="text-sm font-medium text-fg-primary">{t.common.surfaceLabel}</p>
+              <p className="mt-0.5 text-[13px] text-fg-secondary">{t.common.surfaceDesc}</p>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label={t.common.surfaceLabel}
+              className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+            >
+              {surfaceOptions.map(
+                ({ value, label, desc, icon: Icon, previewBg, previewPanel }) => {
+                  const active = (config.surfaceStyle ?? "default") === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => void saveAppConfig({ ...config, surfaceStyle: value })}
+                      className={cn(
+                        "group flex flex-col rounded-xl border p-2.5 text-left transition-all duration-150",
+                        active
+                          ? "border-accent-fg bg-accent-soft/60 ring-1 ring-accent-fg/40 shadow-card"
+                          : "border-border-subtle bg-surface-subtle/60 hover:border-border-strong hover:bg-surface-hover/70"
+                      )}
+                    >
+                      {/* Mini visual material swatch */}
+                      <div
+                        aria-hidden="true"
+                        className={cn(
+                          "relative mb-2.5 flex h-14 w-full items-center gap-1.5 overflow-hidden rounded-lg p-2",
+                          previewBg
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            "h-full w-5 shrink-0 rounded-md border",
+                            previewPanel
+                          )}
+                        />
+                        <div
+                          className={cn(
+                            "flex h-full flex-1 flex-col justify-between rounded-md border p-1.5",
+                            previewPanel
+                          )}
+                        >
+                          <div className="h-1.5 w-10 rounded-full bg-white/70" />
+                          <div className="space-y-1">
+                            <div className="h-1 w-full rounded-full bg-white/35" />
+                            <div className="h-1 w-2/3 rounded-full bg-white/25" />
+                          </div>
+                        </div>
+                        {active && (
+                          <span className="absolute right-1.5 top-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-accent-solid text-accent-on-solid shadow">
+                            <Check className="h-2.5 w-2.5 stroke-[3]" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <Icon
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            active ? "text-accent-fg" : "text-fg-muted group-hover:text-fg-primary"
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span
+                          className={cn(
+                            "text-[13px] font-semibold",
+                            active ? "text-accent-fg" : "text-fg-primary"
+                          )}
+                        >
+                          {label}
+                        </span>
+                      </div>
+                      <span className="mt-0.5 text-[11.5px] leading-snug text-fg-muted">
+                        {desc}
+                      </span>
+                    </button>
+                  );
+                }
+              )}
             </div>
           </div>
 
@@ -412,6 +560,38 @@ export function SettingsPage() {
         </div>
       </section>
 
+      {/* Support / Donate */}
+      <section className="space-y-3.5 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-risk-danger-soft text-risk-danger-fg ring-1 ring-risk-danger-border">
+              <Heart className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold text-fg-primary">
+                {t.donate.settingsTitle}
+              </h3>
+              <p className="mt-0.5 text-[13px] font-medium text-fg-secondary">
+                {t.donate.settingsSubtitle}
+              </p>
+              <p className="mt-1.5 text-[13px] leading-relaxed text-fg-muted">
+                {t.donate.settingsDesc}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="primary" size="sm" onClick={() => setDonateMethod("bank")}>
+              <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.donate.settingsAction}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setDonateMethod("momo")}>
+              {t.donate.tabMomo}
+            </Button>
+          </div>
+        </div>
+      </section>
+
       {/* Updates & About */}
       <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -449,6 +629,16 @@ export function SettingsPage() {
             onSelectPolicy={setOpenPolicy}
             onClose={() => setOpenPolicy(null)}
             lang={config.language}
+          />
+        </Suspense>
+      )}
+
+      {donateMethod && (
+        <Suspense fallback={null}>
+          <DonateModal
+            lang={config.language}
+            initialMethod={donateMethod}
+            onClose={() => setDonateMethod(null)}
           />
         </Suspense>
       )}

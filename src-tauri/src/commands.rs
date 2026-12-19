@@ -268,3 +268,13 @@ pub async fn uninstall_app_cmd(
         .await
         .map_err(|e| format!("Uninstall task panicked: {e}"))?
 }
+
+#[tauri::command]
+pub fn set_window_appearance(
+    window: tauri::WebviewWindow,
+    theme: String,
+    surface_style: Option<String>,
+) {
+    let style = surface_style.as_deref().unwrap_or("default");
+    crate::backdrop::apply_window_backdrop(&window, theme != "light", style);
+}

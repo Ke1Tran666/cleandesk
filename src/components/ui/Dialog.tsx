@@ -72,7 +72,7 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-overlay p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-surface-overlay p-4 backdrop-blur-xs"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -84,7 +84,7 @@ export function Dialog({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          "flex max-h-[85vh] w-full flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated text-fg-primary shadow-popover outline-none",
+          "animate-dialog-in flex max-h-[85vh] w-full flex-col overflow-hidden rounded-2xl border border-border-default bg-surface-elevated text-fg-primary shadow-popover backdrop-blur-xl outline-none",
           maxWidthClass
         )}
       >
