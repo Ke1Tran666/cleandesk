@@ -7,6 +7,7 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 ## Đã hoàn thành — `v0.1.1` (Phiên bản hiện tại)
 
 - [x] **Gỡ ứng dụng nhanh & Quét tàn dư sâu (`apps.rs`, `apps_deep.rs`, `AppsPage`):** Liệt kê phần mềm đã cài kèm icon gốc trên Windows (Registry + Microsoft Store `MSIX`/`UWP`), macOS (`.app` → Thùng rác) và Linux (Flatpak); đo dung lượng thực + dữ liệu liên quan (`AppData`/`ProgramData`/`~/Library`/`~/.config`), phát hiện thư mục mồ côi (App Leftovers) và tự quét tàn dư ngay sau khi gỡ.
+- [x] **Hiệu ứng nền cửa sổ trong suốt (`backdrop.rs`) & Ủng hộ (`DonateModal`):** Hỗ trợ 4 chất liệu bề mặt (`default`, `glass`, `crystal`, `frosted`) bằng Windows Acrylic/Blur/Mica & macOS Vibrancy, cùng hộp thoại Ủng hộ VietQR (Techcombank & MoMo).
 - [x] **Nhận diện thương hiệu mới:** Bộ biểu tượng Desktop mới (`icon.ico`, `icon.icns`, PNG), `BrandLogo` SVG và `favicon.svg`.
 - [x] **Nhật ký phiên bản:** Bổ sung `CHANGELOG.md` theo chuẩn Keep a Changelog.
 

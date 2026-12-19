@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
-## [0.1.1] - 2026-12-18
+## [0.1.1] - 2026-12-19
 
 ### Added
 - **Quick App Uninstaller & Deep Leftover Cleaner (`AppsPage`, `apps.rs`, `apps_deep.rs`):**
@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Safe native uninstall flow: launches native OS uninstallers (with optional quiet mode on Windows), moves macOS `.app` bundles safely to Trash, runs `flatpak uninstall` on Linux, and strictly refuses to uninstall CleanDesk itself or accept raw commands from the frontend.
   - **Deep App Scan:** measures true on-disk install footprints, maps per-app related data/cache folders (`AppData`, `ProgramData`, `~/Library`, `~/.config`, `~/.cache`, `~/.local/share`, `~/.var/app`), and detects stale **orphaned leftover folders** (≥ 1 MB & ≥ 14 days untouched) protected by a conservative OS/vendor/toolchain safelist.
   - **Post-Uninstall Leftover Detection:** automatically scans for remaining install/AppData folders immediately after an app finishes uninstalling and offers one-click cleanup through the Dry-run confirmation modal.
+- **Native Translucent Window Backdrops & Surface Styles (`backdrop.rs`, `SettingsPage`):**
+  - Added 4 customizable surface materials (`default`, `glass`, `crystal`, `frosted`) backed by native OS window effects: Windows Acrylic / Blur / Mica (`MicaDark` / `MicaLight`) and macOS vibrancy (`HudWindow` / `Popover` / `Sidebar` / `UnderWindowBackground`).
+  - Enabled transparent window compositing in `tauri.conf.json`, added `surfaceStyle` persistence in `AppConfig` (with backward-compatible defaults for legacy configs), and wired live switching via `set_window_appearance`.
+- **Support / Donate Modal & Popover (`DonateModal.tsx`):**
+  - Added optional in-app Donate Modal and Sidebar Popover with copyable Techcombank & MoMo VietQR cards, plus matching Support sections in `README.md` and `README.vi.md`.
 - **Refreshed Brand Identity:**
   - Added vector `BrandLogo` component, SVG web favicon (`public/favicon.svg`), updated desktop icons (`src-tauri/icons/*`), and `cargo:rerun-if-changed` triggers in `src-tauri/build.rs`.
 - **Documentation:**
@@ -27,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - Scoped Windows-only imports (`is_self_app`, `is_system_or_runtime_component`, `UninstallAppResult`) in `crates/cleaner-core/src/apps_deep.rs` and added Linux `/opt` directory indexing to prevent cross-platform `unused_imports` / `unused_mut` warnings under `cargo clippy -- -D warnings`.
+- Migrated `chunks_exact` / `chunks_exact_mut` calls in `crates/cleaner-core/src/apps.rs` to `as_chunks` / `as_chunks_mut` for Rust 1.100 Clippy compatibility.
 
 ---
 
