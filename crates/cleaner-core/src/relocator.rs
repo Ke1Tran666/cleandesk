@@ -209,6 +209,7 @@ fn measure_directory(path: &Path) -> (u64, u64) {
     let mut total_files = 0u64;
 
     for entry in WalkDir::new(path)
+        .parallelism(jwalk::Parallelism::Serial)
         .follow_links(false)
         .skip_hidden(false)
         .into_iter()
@@ -307,6 +308,7 @@ struct PresetSpec {
     process_names: &'static [&'static str],
 }
 
+#[allow(clippy::vec_init_then_push)]
 fn build_presets() -> Vec<PresetSpec> {
     let Some(base) = BaseDirs::new() else {
         return Vec::new();
@@ -908,6 +910,7 @@ where
     let mut last_emit = Instant::now();
 
     for entry_res in WalkDir::new(src)
+        .parallelism(jwalk::Parallelism::Serial)
         .follow_links(false)
         .skip_hidden(false)
         .into_iter()
