@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.1.2] - 2026-12-21
+
+### Added
+- **Storage Relocator (`relocator.rs`, `StorageRelocatorPage.tsx`):**
+  - Move heavy app/data folders (**ZaloPC**, **Zalo Received Files**, **Telegram Desktop**, **Ollama Models**, **HuggingFace Cache**, **LM Studio Models**, **Downloads**, **Videos**), movable installed apps, or any custom folder from a full drive to another drive.
+  - Supports **NTFS Junction / Unix Symlink** (transparent to applications) and **Plain Move**, with copy → integrity verification → atomic swap & automatic rollback on failure.
+  - Built-in safety checks: running-process detection, destination free-space margin check (50 MB buffer), strict protection against system/sensitive paths & critical runtimes/antivirus/drivers, Administrator elevation detection for protected install roots, and **1-click Restore** tracked in `relocations.json`.
+  - Direct **Move to another drive** action button from *Storage Analyzer* directory rows.
+- **Multi-Drive & External Portable App Discovery (`apps.rs`, `apps_deep.rs`, `AppsPage.tsx`):**
+  - Discovers standalone/portable apps and game libraries across secondary data drives and external USB/NVMe SSDs (using metadata-only USB bus detection without requiring Admin or write access).
+  - Annotates installed apps with drive letter, volume label, external-drive badge, and disconnected/offline drive detection.
+  - Safely uninstalls portable apps by invoking bundled uninstallers (when present) or moving folders to OS Trash / Recycle Bin.
+
+### Changed
+- **Windows Security / AV Hardening (`health.rs`, `memory.rs`, `apps_deep.rs`):**
+  - Switched Windows raw-disk S.M.A.R.T. probes in `health.rs` to strictly **read-only** handles (`GENERIC_READ` / metadata-only `0`), removing `GENERIC_WRITE` and raw SCSI pass-through calls so Windows Security behavior monitoring never misclassifies CleanDesk.
+  - Removed cross-process `CreateToolhelp32Snapshot` / `OpenProcess` enumeration from `memory.rs`, trimming only the current Rust host process and relying on official WebView2 `ICoreWebView2_19` / `ICoreWebView2_3` memory APIs.
+  - Migrated Windows Microsoft Store (`MSIX`/`UWP`) app discovery in `apps_deep.rs` from spawning PowerShell to native Win32 Registry API (`RegOpenKeyExW` / `RegEnumKeyExW`) for faster scans and cleaner security telemetry.
+- Updated version metadata to `0.1.2` across Cargo workspace, `package.json`, `tauri.conf.json`, UI fallbacks, and documentation.
+
+### Fixed
+- Guarded Windows-only `ConnectedDriveMeta` fields in `apps_deep.rs` and removed unused non-Windows `configure_hidden_command` stub in `relocator.rs` to keep macOS and Linux CI builds warning-free under `cargo clippy -- -D warnings`.
+
+---
+
 ## [0.1.1] - 2026-12-19
 
 ### Added
@@ -60,5 +85,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Windows WebView2 low-memory mode (`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`), idle/minimized `TrySuspend`/`Resume`, working-set trimming (`ActiveTaskGuard`), and scoped Rayon pools in `cleaner-core`.
   - Cross-platform GitHub Actions CI and Release pipeline for Windows (`.exe`, `.msi`), macOS (`aarch64` & `x86_64` `.dmg`), and Linux (`.deb`, `.rpm`, `.AppImage`).
 
+[0.1.2]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Ke1Tran666/cleandesk/releases/tag/v0.1.0

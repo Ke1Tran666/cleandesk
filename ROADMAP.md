@@ -4,7 +4,13 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 
 ---
 
-## Đã hoàn thành — `v0.1.1` (Phiên bản hiện tại)
+## Đã hoàn thành — `v0.1.2` (Phiên bản hiện tại)
+
+- [x] **Di chuyển dữ liệu & Ứng dụng sang ổ đĩa khác (`relocator.rs`, `StorageRelocatorPage`):** Chuyển thư mục nặng (ZaloPC, Telegram, Ollama, HuggingFace, LM Studio, Downloads, Videos), ứng dụng đã cài hoặc thư mục bất kỳ sang ổ đĩa khác bằng **NTFS Junction / Symlink** (trong suốt với ứng dụng) hoặc di chuyển thuần; tự kiểm tra tiến trình đang chạy, kiểm tra toàn vẹn tệp, chặn thư mục hệ thống/nhạy cảm và **hoàn tác 1 chạm** qua `relocations.json`.
+- [x] **Quản lý ứng dụng đa ổ đĩa & ổ rời USB/Portable (`apps.rs`, `apps_deep.rs`):** Tự phát hiện phần mềm/game Portable trên ổ phụ & ổ cứng rời USB/NVMe, gắn nhãn ổ đĩa/trạng thái ngoại tuyến, chuyển quét Microsoft Store sang Win32 Registry thuần.
+- [x] **Tăng cường tương thích Windows Security / AV:** Chuyển toàn bộ truy vấn S.M.A.R.T. sang chế độ chỉ đọc (read-only) và gỡ bỏ quét tiến trình chéo `OpenProcess` trong `memory.rs` để tránh cảnh báo nhầm từ trình diệt virus.
+
+## Đã hoàn thành — `v0.1.1`
 
 - [x] **Gỡ ứng dụng nhanh & Quét tàn dư sâu (`apps.rs`, `apps_deep.rs`, `AppsPage`):** Liệt kê phần mềm đã cài kèm icon gốc trên Windows (Registry + Microsoft Store `MSIX`/`UWP`), macOS (`.app` → Thùng rác) và Linux (Flatpak); đo dung lượng thực + dữ liệu liên quan (`AppData`/`ProgramData`/`~/Library`/`~/.config`), phát hiện thư mục mồ côi (App Leftovers) và tự quét tàn dư ngay sau khi gỡ.
 - [x] **Hiệu ứng nền cửa sổ trong suốt (`backdrop.rs`) & Ủng hộ (`DonateModal`):** Hỗ trợ 4 chất liệu bề mặt (`default`, `glass`, `crystal`, `frosted`) bằng Windows Acrylic/Blur/Mica & macOS Vibrancy, cùng hộp thoại Ủng hộ VietQR (Techcombank & MoMo).

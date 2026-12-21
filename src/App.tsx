@@ -19,6 +19,9 @@ const AppsPage = lazy(() =>
 const StorageAnalyzerPage = lazy(() =>
   import("@/pages/StorageAnalyzerPage").then((m) => ({ default: m.StorageAnalyzerPage }))
 );
+const StorageRelocatorPage = lazy(() =>
+  import("@/pages/StorageRelocatorPage").then((m) => ({ default: m.StorageRelocatorPage }))
+);
 const DiskHealthPage = lazy(() =>
   import("@/pages/DiskHealthPage").then((m) => ({ default: m.DiskHealthPage }))
 );
@@ -85,6 +88,7 @@ export default function App() {
               {activeTab === "duplicates" && <DuplicateFinderPage />}
               {activeTab === "apps" && <AppsPage />}
               {activeTab === "analyzer" && <StorageAnalyzerPage />}
+              {activeTab === "relocator" && <StorageRelocatorPage />}
               {activeTab === "health" && <DiskHealthPage />}
               {activeTab === "roadmap" && <RoadmapPage />}
               {activeTab === "settings" && <SettingsPage />}

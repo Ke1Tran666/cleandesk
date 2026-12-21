@@ -287,6 +287,7 @@ pub struct DiskMaintenanceResult {
 pub enum AppInstallSource {
     WindowsRegistry,
     WindowsStore,
+    ExternalPortable,
     MacosBundle,
     LinuxPackage,
     LinuxFlatpak,
@@ -337,6 +338,14 @@ pub struct InstalledApp {
     pub scope: String,
     pub is_system_component: bool,
     pub can_uninstall: bool,
+    #[serde(default)]
+    pub drive_letter: Option<String>,
+    #[serde(default)]
+    pub drive_label: Option<String>,
+    #[serde(default)]
+    pub is_external_drive: bool,
+    #[serde(default)]
+    pub is_drive_offline: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -364,4 +373,97 @@ pub struct UninstallAppResult {
     pub exit_code: Option<i32>,
     pub requires_admin: bool,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelocationMode {
+    Junction,
+    PlainMove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelocationCategory {
+    ChatApp,
+    AiDev,
+    UserFolder,
+    InstalledApp,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelocationCandidate {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub category: RelocationCategory,
+    pub source_path: String,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub is_already_linked: bool,
+    pub link_target: Option<String>,
+    pub recommended_mode: RelocationMode,
+    pub app_setting_hint: Option<String>,
+    pub process_names: Vec<String>,
+    pub is_process_running: bool,
+    #[serde(default)]
+    pub requires_admin: bool,
+    #[serde(default)]
+    pub is_installed_app: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelocatedRecord {
+    pub id: String,
+    pub name: String,
+    pub source_path: String,
+    pub dest_path: String,
+    pub mode: RelocationMode,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub moved_at: String,
+    pub is_active_link: bool,
+    #[serde(default)]
+    pub process_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelocationScanSummary {
+    pub candidates: Vec<RelocationCandidate>,
+    #[serde(default)]
+    pub app_candidates: Vec<RelocationCandidate>,
+    pub records: Vec<RelocatedRecord>,
+    pub total_movable_bytes: u64,
+    #[serde(default)]
+    pub is_elevated: bool,
+    pub duration_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelocationRequest {
+    pub source_path: String,
+    pub dest_path: String,
+    pub mode: RelocationMode,
+    pub name: String,
+    #[serde(default)]
+    pub process_names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelocationResult {
+    pub success: bool,
+    pub source_path: String,
+    pub dest_path: String,
+    pub mode: RelocationMode,
+    pub bytes_moved: u64,
+    pub files_moved: u64,
+    pub duration_ms: u64,
+    pub message: String,
+    pub record: Option<RelocatedRecord>,
 }

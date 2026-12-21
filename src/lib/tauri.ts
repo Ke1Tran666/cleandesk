@@ -18,6 +18,11 @@ import type {
   MaintenanceLogEvent,
   PlatformInfo,
   ProgressEvent,
+  RelocatedRecord,
+  RelocationCandidate,
+  RelocationRequest,
+  RelocationResult,
+  RelocationScanSummary,
   ScanScope,
   ScanSummary,
   StorageAnalysisSummary,
@@ -155,6 +160,42 @@ export async function scanAppLeftovers(
 
 export async function uninstallApp(appId: string, quiet: boolean): Promise<UninstallAppResult> {
   return invoke<UninstallAppResult>("uninstall_app_cmd", { appId, quiet });
+}
+
+export async function scanRelocationCandidates(): Promise<RelocationScanSummary> {
+  return invoke<RelocationScanSummary>("scan_relocation_candidates_cmd");
+}
+
+export async function inspectRelocationPath(path: string): Promise<RelocationCandidate> {
+  return invoke<RelocationCandidate>("inspect_relocation_path_cmd", { path });
+}
+
+export async function executeRelocation(
+  request: RelocationRequest,
+  onProgress: (event: ProgressEvent) => void
+): Promise<RelocationResult> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<RelocationResult>("execute_relocation_cmd", {
+    request,
+    onProgress: channel,
+  });
+}
+
+export async function restoreRelocation(
+  recordId: string,
+  onProgress: (event: ProgressEvent) => void
+): Promise<RelocationResult> {
+  const channel = new Channel<ProgressEvent>();
+  channel.onmessage = onProgress;
+  return invoke<RelocationResult>("restore_relocation_cmd", {
+    recordId,
+    onProgress: channel,
+  });
+}
+
+export async function removeRelocationRecord(recordId: string): Promise<RelocatedRecord[]> {
+  return invoke<RelocatedRecord[]>("remove_relocation_record_cmd", { recordId });
 }
 
 export async function setWindowAppearance(

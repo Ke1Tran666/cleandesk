@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   Activity,
+  ArrowRightLeft,
   ChevronDown,
   CopyCheck,
   Cpu,
@@ -60,6 +61,7 @@ export function Sidebar() {
     platform,
     isScanning,
     isCleaning,
+    isRelocating,
     uninstallingAppId,
     lastScanScope,
     progressPhase,
@@ -74,6 +76,7 @@ export function Sidebar() {
       platform: s.platform,
       isScanning: s.isScanning,
       isCleaning: s.isCleaning,
+      isRelocating: s.isRelocating,
       uninstallingAppId: s.uninstallingAppId,
       lastScanScope: s.lastScanScope,
       progressPhase: s.progress?.phase ?? null,
@@ -117,6 +120,7 @@ export function Sidebar() {
       title: t.nav.groupStorage,
       items: [
         { id: "analyzer", label: t.nav.analyzer, icon: PieChart },
+        { id: "relocator", label: t.nav.relocator, icon: ArrowRightLeft },
         { id: "health", label: t.nav.health, icon: Activity },
       ],
     },
@@ -130,9 +134,11 @@ export function Sidebar() {
     },
   ];
 
-  const isBusy = isScanning || isCleaning || Boolean(uninstallingAppId);
+  const isBusy = isScanning || isCleaning || isRelocating || Boolean(uninstallingAppId);
   const busyTab: NavTab | null = !isBusy
     ? null
+    : isRelocating
+    ? "relocator"
     : uninstallingAppId
     ? "apps"
     : progressPhase?.startsWith("dup_")
@@ -414,7 +420,7 @@ export function Sidebar() {
             <span className="truncate">
               {platform ? `${platform.os} (${platform.arch})` : "desktop"}
             </span>
-            <span className="shrink-0">v{platform?.appVersion ?? "0.1.1"}</span>
+            <span className="shrink-0">v{platform?.appVersion ?? "0.1.2"}</span>
           </div>
         )}
       </div>

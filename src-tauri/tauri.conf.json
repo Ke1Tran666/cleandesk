@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "CleanDesk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identifier": "com.cleandesk.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -20,7 +20,7 @@
         "resizable": true,
         "center": true,
         "transparent": true,
-        "additionalBrowserArgs": "--enable-features=NetworkServiceInProcess --disable-extensions --disable-background-networking --disable-sync --disable-component-update --disable-breakpad --disable-crash-reporter --no-pings --renderer-process-limit=1 --disk-cache-size=1048576 --media-cache-size=1 --js-flags=--optimize-for-size --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,OptimizationHints,MediaRouter,BackForwardCache,msEdgeCollections,msEdgeSidebarV2,SpellCheck"
+        "additionalBrowserArgs": "--enable-features=NetworkServiceInProcess --disable-extensions --disable-background-networking --disable-sync --disable-component-update --disable-breakpad --disable-crash-reporter --no-pings --renderer-process-limit=1 --disk-cache-size=1048576 --media-cache-size=1 --js-flags=--optimize-for-size --disable-features=msWebOOUI,msPdfOOUI,Translate,OptimizationHints,MediaRouter,BackForwardCache,msEdgeCollections,msEdgeSidebarV2,SpellCheck"
       }
     ],
     "security": {

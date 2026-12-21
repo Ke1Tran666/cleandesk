@@ -66,6 +66,10 @@ pub fn audit_log_path() -> PathBuf {
     app_data_dir().join("audit-history.jsonl")
 }
 
+pub fn relocations_manifest_path() -> PathBuf {
+    app_data_dir().join("relocations.json")
+}
+
 pub fn load_config() -> AppConfig {
     let path = config_file_path();
     match fs::read_to_string(&path) {

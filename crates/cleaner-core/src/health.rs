@@ -6,31 +6,24 @@ use chrono::Utc;
 mod win_native {
     use super::*;
     use crate::smart_parse::{
-        parse_ata_smart_attributes, parse_nvme_identify_controller, parse_nvme_smart_log,
-        ParsedSmartMetrics,
+        parse_ata_smart_attributes, parse_nvme_smart_log, ParsedSmartMetrics,
     };
     use std::ffi::c_void;
-    use std::mem::{offset_of, size_of, zeroed};
+    use std::mem::{size_of, zeroed};
     use std::ptr::{null, null_mut};
 
     type Handle = *mut c_void;
-    type DriveIdentity = (String, Option<String>);
-    type UsbNvmeResult = (ParsedSmartMetrics, Option<DriveIdentity>);
 
     const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
     const GENERIC_READ: u32 = 0x8000_0000;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
     const FILE_SHARE_READ: u32 = 0x0000_0001;
     const FILE_SHARE_WRITE: u32 = 0x0000_0002;
     const OPEN_EXISTING: u32 = 3;
 
-    const IOCTL_SCSI_PASS_THROUGH_DIRECT: u32 = 0x0004_D014;
-    const SCSI_IOCTL_DATA_IN: u8 = 1;
     const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
     const IOCTL_STORAGE_PREDICT_FAILURE: u32 = 0x002D_1100;
     const IOCTL_DISK_GET_LENGTH_INFO: u32 = 0x0007_405C;
     const IOCTL_DISK_GET_DRIVE_GEOMETRY_EX: u32 = 0x0007_00A0;
-    const SMART_RCV_DRIVE_DATA: u32 = 0x0007_C088;
 
     const STORAGE_DEVICE_PROPERTY: u32 = 0;
     const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
@@ -127,13 +120,11 @@ mod win_native {
             .chain(std::iter::once(0))
             .collect();
 
-        // Try full read/write first (required for ATA SMART and NVMe Admin Log IOCTLs),
-        // then GENERIC_READ, then metadata-only (0) which works without Admin privileges.
-        for (access, has_read) in [
-            (GENERIC_READ | GENERIC_WRITE, true),
-            (GENERIC_READ, true),
-            (0, false),
-        ] {
+        // Strictly read-only: try GENERIC_READ first (sufficient for NVMe Health Log,
+        // Storage Temperature, and IOCTL_STORAGE_PREDICT_FAILURE), then metadata-only (0)
+        // which works without Admin privileges. Never request GENERIC_WRITE on raw disks
+        // so Windows Security behavior monitoring never flags this as a raw-disk wiper.
+        for (access, has_read) in [(GENERIC_READ, true), (0, false)] {
             let handle = unsafe {
                 CreateFileW(
                     wide.as_ptr(),
@@ -203,23 +194,6 @@ mod win_native {
         query_type: u32,
         protocol_data: StorageProtocolSpecificData,
         log_data: [u8; 512],
-    }
-
-    #[repr(C, packed)]
-    struct SendCmdInParams {
-        buffer_size: u32,
-        features_reg: u8,
-        sector_count_reg: u8,
-        sector_number_reg: u8,
-        cyl_low_reg: u8,
-        cyl_high_reg: u8,
-        drive_head_reg: u8,
-        command_reg: u8,
-        reserved: u8,
-        drive_number: u8,
-        reserved2: [u8; 3],
-        dw_reserved: [u32; 4],
-        buffer: [u8; 1],
     }
 
     fn read_c_string_at(buf: &[u8], offset: u32) -> Option<String> {
@@ -454,213 +428,6 @@ mod win_native {
         None
     }
 
-    fn query_ata_smart_attributes(handle: Handle, drive_idx: u32) -> Option<ParsedSmartMetrics> {
-        let in_params = SendCmdInParams {
-            buffer_size: 512,
-            features_reg: 0xD0, // READ_ATTRIBUTES
-            sector_count_reg: 1,
-            sector_number_reg: 1,
-            cyl_low_reg: 0x4F,
-            cyl_high_reg: 0xC2,
-            drive_head_reg: 0xA0,
-            command_reg: 0xB0, // SMART_CMD
-            reserved: 0,
-            drive_number: drive_idx as u8,
-            reserved2: [0; 3],
-            dw_reserved: [0; 4],
-            buffer: [0; 1],
-        };
-        let mut out = [0u8; 528]; // 16-byte SENDCMDOUTPARAMS header + 512 bytes SMART data
-        let mut returned: u32 = 0;
-
-        let ok = unsafe {
-            DeviceIoControl(
-                handle,
-                SMART_RCV_DRIVE_DATA,
-                (&in_params as *const SendCmdInParams).cast::<c_void>(),
-                size_of::<SendCmdInParams>() as u32,
-                out.as_mut_ptr().cast::<c_void>(),
-                out.len() as u32,
-                &mut returned,
-                null_mut(),
-            )
-        };
-        if ok != 0 && returned >= 380 {
-            if let Some(parsed) = parse_ata_smart_attributes(&out[16..528]) {
-                return Some(parsed);
-            }
-        }
-        None
-    }
-
-    #[repr(C)]
-    struct ScsiPassThroughDirect {
-        length: u16,
-        scsi_status: u8,
-        path_id: u8,
-        target_id: u8,
-        lun: u8,
-        cdb_length: u8,
-        sense_info_length: u8,
-        data_in: u8,
-        data_transfer_length: u32,
-        time_out_value: u32,
-        data_buffer: *mut c_void,
-        sense_info_offset: u32,
-        cdb: [u8; 16],
-    }
-
-    #[repr(C)]
-    struct ScsiPassThroughDirectWithBuffer {
-        sptd: ScsiPassThroughDirect,
-        sense: [u8; 32],
-    }
-
-    fn scsi_pass_through_in(handle: Handle, cdb: &[u8], out_buf: &mut [u8]) -> bool {
-        if cdb.len() > 16 || out_buf.is_empty() {
-            return false;
-        }
-        let mut cdb_arr = [0u8; 16];
-        cdb_arr[..cdb.len()].copy_from_slice(cdb);
-
-        let mut req = ScsiPassThroughDirectWithBuffer {
-            sptd: ScsiPassThroughDirect {
-                length: size_of::<ScsiPassThroughDirect>() as u16,
-                scsi_status: 0,
-                path_id: 0,
-                target_id: 0,
-                lun: 0,
-                cdb_length: cdb.len() as u8,
-                sense_info_length: 32,
-                data_in: SCSI_IOCTL_DATA_IN,
-                data_transfer_length: out_buf.len() as u32,
-                time_out_value: 5,
-                data_buffer: out_buf.as_mut_ptr().cast::<c_void>(),
-                sense_info_offset: offset_of!(ScsiPassThroughDirectWithBuffer, sense) as u32,
-                cdb: cdb_arr,
-            },
-            sense: [0u8; 32],
-        };
-
-        let mut returned: u32 = 0;
-        let ok = unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_SCSI_PASS_THROUGH_DIRECT,
-                (&req as *const ScsiPassThroughDirectWithBuffer).cast::<c_void>(),
-                size_of::<ScsiPassThroughDirectWithBuffer>() as u32,
-                (&mut req as *mut ScsiPassThroughDirectWithBuffer).cast::<c_void>(),
-                size_of::<ScsiPassThroughDirectWithBuffer>() as u32,
-                &mut returned,
-                null_mut(),
-            )
-        };
-        ok != 0 && req.sptd.scsi_status == 0
-    }
-
-    /// Queries NVMe SMART Health Log (0x02) + Identify Controller (0x06) via ASMedia USB-to-NVMe bridge (0xE6).
-    /// Covers ASUS ROG Strix Arion (ROG ESD-S1C / ASM2362), ASM2364, ASM2464 enclosures.
-    /// CDB layout (smartmontools sntasmedia):
-    ///   cdb[0]=0xE6, cdb[1]=opcode, cdb[3]=cdw10[7:0], cdb[6..7]=cdw10[31:16],
-    ///   cdb[8..11]=cdw13 (0), cdb[12..15]=cdw12 (0).
-    fn query_usb_asmedia_nvme(handle: Handle) -> Option<UsbNvmeResult> {
-        for numdl_pair in [[0x00u8, 0x7Fu8], [0x7Fu8, 0x00u8]] {
-            let cdb = [
-                0xE6, // ASMedia NVMe pass-through
-                0x02, // NVMe Admin Opcode: Get Log Page
-                0x00,
-                0x02, // CDW10[7:0]: Log Page ID = 0x02 (SMART / Health)
-                0x00,
-                0x00,
-                numdl_pair[0],
-                numdl_pair[1], // CDW10 upper word: NUMDL = 127 dwords (512 bytes)
-                0x00,
-                0x00,
-                0x00,
-                0x00, // CDW13 = 0
-                0x00,
-                0x00,
-                0x00,
-                0x00, // CDW12 = 0
-            ];
-            let mut log = [0u8; 512];
-            if scsi_pass_through_in(handle, &cdb, &mut log) {
-                if let Some(parsed) = parse_nvme_smart_log(&log) {
-                    // Also attempt Identify Controller (opcode 0x06, CNS = 0x01) for real internal SSD model/serial
-                    let id_cdb = [
-                        0xE6, 0x06, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                        0x00, 0x00, 0x00, 0x00,
-                    ];
-                    let mut id_buf = [0u8; 4096];
-                    let identity = if scsi_pass_through_in(handle, &id_cdb, &mut id_buf) {
-                        parse_nvme_identify_controller(&id_buf)
-                    } else {
-                        None
-                    };
-                    return Some((parsed, identity));
-                }
-            }
-        }
-        None
-    }
-
-    /// Queries NVMe SMART Health Log via Realtek RTL9210 / RTL9210B USB-to-NVMe bridge (0xE4).
-    fn query_usb_realtek_nvme(handle: Handle) -> Option<UsbNvmeResult> {
-        // Realtek 0xE4 CDB: byte 0 = 0xE4, bytes 1..2 = transfer len LE (512 = 0x0200),
-        // byte 3 = NVMe opcode (0x02 Get Log Page), byte 4 = Log Page ID (0x02)
-        let cdb = [
-            0xE4, 0x00, 0x02, 0x02, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-            0x00, 0x00,
-        ];
-        let mut log = [0u8; 512];
-        if scsi_pass_through_in(handle, &cdb, &mut log) {
-            if let Some(parsed) = parse_nvme_smart_log(&log) {
-                let id_cdb = [
-                    0xE4, 0x00, 0x10, 0x06, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-                    0x00, 0x00, 0x00,
-                ];
-                let mut id_buf = [0u8; 4096];
-                let identity = if scsi_pass_through_in(handle, &id_cdb, &mut id_buf) {
-                    parse_nvme_identify_controller(&id_buf)
-                } else {
-                    None
-                };
-                return Some((parsed, identity));
-            }
-        }
-        None
-    }
-
-    /// Queries ATA SMART Attributes via standard SAT ATA PASS-THROUGH(16) (0x85).
-    /// Covers USB-to-SATA external HDDs & SSDs (WD, Seagate, Samsung T5, Crucial, Orico/Ugreen SATA).
-    fn query_usb_sat_ata(handle: Handle) -> Option<ParsedSmartMetrics> {
-        let cdb = [
-            0x85, // ATA PASS-THROUGH (16)
-            0x08, // protocol = PIO Data-In (4 << 1)
-            0x0E, // t_dir=1 (from device), byt_blok=1, t_length=2 (sector count)
-            0x00,
-            0xD0, // FEATURES = SMART READ DATA (0xD0)
-            0x00,
-            0x01, // SECTOR_COUNT = 1
-            0x00,
-            0x00, // LBA_LOW
-            0x00,
-            0x4F, // LBA_MID = SMART_CYL_LOW
-            0x00,
-            0xC2, // LBA_HIGH = SMART_CYL_HI
-            0x00, // DEVICE
-            0xB0, // COMMAND = SMART_CMD
-            0x00, // CONTROL
-        ];
-        let mut data = [0u8; 512];
-        if scsi_pass_through_in(handle, &cdb, &mut data) {
-            if let Some(parsed) = parse_ata_smart_attributes(&data) {
-                return Some(parsed);
-            }
-        }
-        None
-    }
-
     fn query_predict_failure(handle: Handle) -> Option<(HealthStatus, Option<ParsedSmartMetrics>)> {
         // STORAGE_PREDICT_FAILURE: u32 PredictFailure + [u8; 512] VendorSpecific
         let mut out = [0u8; 516];
@@ -728,52 +495,14 @@ mod win_native {
 
             let size_bytes = query_disk_size_bytes(handle.0);
             let direct_temp = query_storage_temperature(handle.0);
-            let mut final_model = model;
-            let mut final_serial = serial_number;
-            let mut source_override: Option<String> = None;
+            let final_model = model;
+            let final_serial = serial_number;
 
-            // Try protocol-appropriate native SMART path:
-            // - NVMe internal: Win32 NVMe Health Log IOCTL
-            // - USB external (bus 0x07): USB-NVMe (ASMedia 0xE6, Realtek 0xE4), USB-SATA (SAT 0x85), then standard IOCTLs
-            // - SATA/ATA internal: ATA SMART, SAT 0x85, then NVMe fallback
-            let mut smart = if bus_code == 0x11 {
-                query_nvme_health_log(handle.0)
-                    .or_else(|| query_ata_smart_attributes(handle.0, idx))
-            } else if bus_code == 0x07 {
-                if let Some((m, identity)) = query_usb_asmedia_nvme(handle.0) {
-                    source_override = Some("Native USB-NVMe (ASMedia)".to_string());
-                    if let Some((inner_model, inner_serial)) = identity {
-                        final_model = format!("{inner_model} ({final_model})");
-                        if inner_serial.is_some() {
-                            final_serial = inner_serial;
-                        }
-                    }
-                    Some(m)
-                } else if let Some((m, identity)) = query_usb_realtek_nvme(handle.0) {
-                    source_override = Some("Native USB-NVMe (Realtek)".to_string());
-                    if let Some((inner_model, inner_serial)) = identity {
-                        final_model = format!("{inner_model} ({final_model})");
-                        if inner_serial.is_some() {
-                            final_serial = inner_serial;
-                        }
-                    }
-                    Some(m)
-                } else if let Some(m) = query_usb_sat_ata(handle.0) {
-                    source_override = Some("Native USB-SATA (SAT)".to_string());
-                    Some(m)
-                } else {
-                    query_nvme_health_log(handle.0)
-                        .or_else(|| query_ata_smart_attributes(handle.0, idx))
-                }
-            } else {
-                query_ata_smart_attributes(handle.0, idx)
-                    .or_else(|| {
-                        query_usb_sat_ata(handle.0).inspect(|_| {
-                            source_override = Some("Native Win32 SAT Pass-Through".to_string());
-                        })
-                    })
-                    .or_else(|| query_nvme_health_log(handle.0))
-            };
+            // Strictly read-only native SMART path:
+            // - NVMe internal & compatible bridges: Win32 NVMe Health Log IOCTL (GENERIC_READ)
+            // - SATA/ATA/USB: IOCTL_STORAGE_PREDICT_FAILURE below provides both health status
+            //   and 512-byte vendor SMART attributes using only GENERIC_READ.
+            let mut smart = query_nvme_health_log(handle.0);
 
             let mut health_status = smart
                 .as_ref()
@@ -805,9 +534,7 @@ mod win_native {
             let power_on_hours = smart.as_ref().and_then(|s| s.power_on_hours);
             let media_errors = smart.as_ref().and_then(|s| s.media_errors);
 
-            let source = if let Some(src) = source_override {
-                src
-            } else if smart.is_some() {
+            let source = if smart.is_some() {
                 if bus_code == 0x11 {
                     "Native Win32 NVMe IOCTL".to_string()
                 } else {

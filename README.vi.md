@@ -50,16 +50,20 @@ Mỗi dự án lập trình kéo theo hàng trăm MB `node_modules`, vài GB th�
 - **Mô hình AI cục bộ:** Nhận diện **HuggingFace Hub** (tách riêng từng model để chọn xóa lẻ), **Ollama**, **LM Studio** và **PyTorch Hub**.
 - **Quét file trùng lặp 3 tầng (`BLAKE3`):** Lọc siêu nhanh theo *Kích thước → Hash 8 KB đầu/cuối → Full BLAKE3 streaming*, tự động gợi ý giữ bản gốc và **khóa an toàn không bao giờ cho xóa sạch tất cả bản sao trong một nhóm**.
 
-### 2. Gỡ ứng dụng nhanh & Quét tàn dư sâu *(Mới ở `v0.1.1`)*
-- **Quản lý ứng dụng đa nền tảng:** Liệt kê ứng dụng đã cài kèm biểu tượng gốc của hệ điều hành trên **Windows** (Registry `HKLM64`/`HKLM32`/`HKCU` + **Microsoft Store** `MSIX`/`UWP`), **macOS** (`/Applications` & `~/Applications` `.app` bundles) và **Linux** (**Flatpak** user/system).
-- **Gỡ cài đặt gốc an toàn:** Gọi trực tiếp trình gỡ cài đặt chính thức của ứng dụng (không xóa bừa thư mục; trên macOS chuyển `.app` vào Thùng rác; chặn tự gỡ CleanDesk; mặc định ẩn thành phần hệ thống/driver quan trọng).
+### 2. Gỡ ứng dụng nhanh, Ứng dụng ổ rời & Quét tàn dư sâu
+- **Quản lý ứng dụng đa nền tảng & đa ổ đĩa:** Liệt kê ứng dụng đã cài kèm biểu tượng gốc trên **Windows** (Registry `HKLM64`/`HKLM32`/`HKCU`, **Microsoft Store** `MSIX`/`UWP` qua Registry thuần, cùng **ứng dụng/game Portable trên ổ phụ & ổ cứng rời USB/NVMe** có gắn nhãn ổ đĩa và cảnh báo ổ ngoại tuyến), **macOS** (`/Applications` & `~/Applications` `.app`) và **Linux** (**Flatpak** user/system).
+- **Gỡ cài đặt gốc an toàn:** Gọi trực tiếp trình gỡ cài đặt chính thức (hoặc trình gỡ tích hợp / Thùng rác với app Portable; trên macOS chuyển `.app` vào Thùng rác; chặn tự gỡ CleanDesk; mặc định ẩn thành phần hệ thống/driver quan trọng).
 - **Quét sâu dung lượng thực & Tàn dư mồ côi:** Đo tổng dung lượng thực tế gồm thư mục cài đặt và dữ liệu liên quan (`AppData`, `ProgramData`, `~/Library`, `~/.config`, `~/.cache`, `~/.local/share`, `~/.var/app`), phát hiện thư mục tàn dư của phần mềm đã gỡ từ lâu và **tự động quét tàn dư còn sót ngay sau khi gỡ xong ứng dụng**.
 
 <p align="center">
   <img src="docs/images/quickApp.png" width="880" alt="Gỡ ứng dụng nhanh và Quét tàn dư CleanDesk">
 </p>
 
-### 3. Phân tích ổ đĩa & Giám sát phần cứng
+### 3. Chuyển lưu trữ sang ổ đĩa khác (Storage Relocator) *(Mới ở `v0.1.2`)*
+- **Giải phóng ổ C mà ứng dụng vẫn chạy bình thường:** Chuyển các thư mục nặng (**ZaloPC**, **Zalo Received Files**, **Telegram Desktop**, **Ollama Models**, **HuggingFace Cache**, **LM Studio Models**, **Downloads**, **Videos**), phần mềm đã cài hoặc thư mục tùy chọn sang ổ đĩa khác bằng **NTFS Junction / Symbolic Link** hoặc **Di chuyển thuần**.
+- **Quy trình nguyên tử an toàn & Hoàn tác 1 chạm:** Kiểm tra ứng dụng đang chạy và dung lượng trống ổ đích (dự phòng 50 MB), sao chép → xác thực toàn vẹn tệp trước khi hoán đổi, tự động hoàn tác nếu lỗi, chặn thư mục hệ thống/nhạy cảm và lưu nhật ký `relocations.json` để **Hoàn tác 1 chạm** (hỗ trợ bấm chuyển thẳng từ *Phân tích dung lượng*).
+
+### 4. Phân tích ổ đĩa & Giám sát phần cứng
 - **Phân tích dung lượng (Storage Analyzer):** Biểu đồ **Squarified Treemap** tương tác hỗ trợ bấm đi sâu (drill-down) vào từng thư mục, thống kê Top 10 định dạng chiếm dung lượng nhất, danh sách **File lớn** (hỗ trợ chế độ **Tất cả — Không giới hạn**) và **File cũ ≥ 90 ngày**.
 - **Sức khỏe ổ cứng & S.M.A.R.T. gốc (không dùng phần mềm bên thứ 3):** Đọc trực tiếp **Model, Serial, Nhiệt độ, % hao mòn SSD, Thời gian chạy, Lỗi media** qua IOCTL/IOKit gốc cho cả:
   - **Ổ NVMe / SATA gắn trong** (Windows Win32 `DeviceIoControl`, macOS IOKit/`diskutil`, Linux `sysfs`/NVMe `ioctl`).
@@ -84,8 +88,9 @@ CleanDesk hỗ trợ chuyển đổi linh hoạt giữa chế độ **Cơ bản*
 | | **Dọn rác Lập trình & AI** | Quét riêng package caches, build artifacts (có lọc thư mục cũ `≥ N ngày`) và model AI *(Nâng cao)* |
 | | **Quét file trùng lặp** | Chọn nhiều thư mục, chọn ngưỡng dung lượng và dọn bản sao dư thừa an toàn |
 | | **Gỡ ứng dụng nhanh** | Gỡ phần mềm bằng trình gốc, quét sâu dung lượng thực, dữ liệu liên quan & dọn tàn dư mồ côi |
-| **Ổ đĩa & Giám sát** | **Phân tích dung lượng** | Biểu đồ Treemap drill-down, Top định dạng file, danh sách File lớn & File cũ |
-| | **Sức khỏe ổ cứng & S.M.A.R.T.** | Theo dõi ổ vật lý (ổ trong & ổ rời USB), nâng quyền Admin 1 chạm và kiểm tra/sửa lỗi/TRIM *(Nâng cao)* |
+| **Ổ đĩa & Giám sát** | **Phân tích dung lượng** | Biểu đồ Treemap drill-down, Top định dạng file, danh sách File lớn & File cũ, nút chuyển nhanh sang ổ khác |
+| | **Chuyển lưu trữ (Relocator)** | Di chuyển thư mục ứng dụng/AI/cá nhân hoặc phần mềm sang ổ đĩa khác qua Junction/Symlink & Hoàn tác 1 chạm |
+| | **Sức khỏe ổ cứng & S.M.A.R.T.** | Đọc cảm biến S.M.A.R.T. gốc an toàn (read-only), nâng quyền Admin 1 chạm và kiểm tra/sửa lỗi/TRIM *(Nâng cao)* |
 | **Hệ thống** | **Lộ trình & Cài đặt** | Quản lý thư mục dự án, danh sách ngoại lệ (Whitelist), Dark/Light/System, Tiếng Việt/English, Chính sách & Giấy phép |
 
 ---
@@ -109,7 +114,7 @@ CleanDesk dùng **Tauri v2** (tận dụng WebView có sẵn của hệ điều 
 - **Bộ cài cực gọn:** Bản cài Windows NSIS chỉ **~2.2 MB** (`.msi` **~2.9 MB**), macOS `.dmg` **~2.6–2.8 MB**, Linux `.deb`/`.rpm` **~3.4 MB** nhờ tối ưu Rust release `LTO + opt-level="s" + strip`.
 - **Tiết kiệm RAM trên Windows:** Bật chế độ `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` của WebView2, tự tạm ngưng render (`TrySuspend`) khi thu nhỏ cửa sổ và giải phóng working-set RAM nhàn rỗi sau khi khởi động, ẩn cửa sổ hoặc hoàn tất tác vụ nền.
 
-| Gói phát hành (`v0.1.1`) | Hệ điều hành | Định dạng | Dung lượng tham khảo |
+| Gói phát hành (`v0.1.2`) | Hệ điều hành | Định dạng | Dung lượng tham khảo |
 | :--- | :--- | :--- | :---: |
 | **Windows Installer** | Windows 10, 11 (x64) | `.exe` (NSIS Việt/Anh) · `.msi` | **~2.2 MB** (`.exe`) · **~2.9 MB** (`.msi`) |
 | **macOS Bundle** | macOS 11+ (Apple Silicon & Intel) | `.dmg` (`aarch64` / `x86_64`) | **~2.6 MB** (ARM64) · **~2.8 MB** (Intel) |

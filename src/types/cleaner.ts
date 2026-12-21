@@ -232,6 +232,7 @@ export interface DiskMaintenanceResult {
 export type AppInstallSource =
   | "windows_registry"
   | "windows_store"
+  | "external_portable"
   | "macos_bundle"
   | "linux_package"
   | "linux_flatpak";
@@ -275,6 +276,10 @@ export interface InstalledApp {
   scope: "user" | "system" | string;
   isSystemComponent: boolean;
   canUninstall: boolean;
+  driveLetter?: string | null;
+  driveLabel?: string | null;
+  isExternalDrive?: boolean;
+  isDriveOffline?: boolean;
 }
 
 export interface InstalledAppsSummary {
@@ -298,4 +303,68 @@ export interface UninstallAppResult {
   exitCode: number | null;
   requiresAdmin: boolean;
   message: string;
+}
+
+export type RelocationMode = "junction" | "plain_move";
+
+export type RelocationCategory = "chat_app" | "ai_dev" | "user_folder" | "installed_app" | "custom";
+
+export interface RelocationCandidate {
+  id: string;
+  name: string;
+  description: string;
+  category: RelocationCategory;
+  sourcePath: string;
+  sizeBytes: number;
+  fileCount: number;
+  isAlreadyLinked: boolean;
+  linkTarget: string | null;
+  recommendedMode: RelocationMode;
+  appSettingHint: string | null;
+  processNames: string[];
+  isProcessRunning: boolean;
+  requiresAdmin: boolean;
+  isInstalledApp: boolean;
+}
+
+export interface RelocatedRecord {
+  id: string;
+  name: string;
+  sourcePath: string;
+  destPath: string;
+  mode: RelocationMode;
+  sizeBytes: number;
+  fileCount: number;
+  movedAt: string;
+  isActiveLink: boolean;
+  processNames: string[];
+}
+
+export interface RelocationScanSummary {
+  candidates: RelocationCandidate[];
+  appCandidates: RelocationCandidate[];
+  records: RelocatedRecord[];
+  totalMovableBytes: number;
+  isElevated: boolean;
+  durationMs: number;
+}
+
+export interface RelocationRequest {
+  sourcePath: string;
+  destPath: string;
+  mode: RelocationMode;
+  name: string;
+  processNames: string[];
+}
+
+export interface RelocationResult {
+  success: boolean;
+  sourcePath: string;
+  destPath: string;
+  mode: RelocationMode;
+  bytesMoved: number;
+  filesMoved: number;
+  durationMs: number;
+  message: string;
+  record: RelocatedRecord | null;
 }

@@ -27,6 +27,7 @@ pub fn list_installed_apps() -> InstalledAppsSummary {
     let started = Instant::now();
     let records = collect_app_records(true);
     let mut apps: Vec<InstalledApp> = records.into_iter().map(|r| r.public).collect();
+    apps_deep::annotate_apps_drive_info(&mut apps);
 
     apps.sort_by(|a, b| {
         b.estimated_size_bytes
@@ -103,6 +104,10 @@ pub fn uninstall_app(app_id: &str, quiet: bool) -> Result<UninstallAppResult, St
         return Ok(result);
     }
 
+    if let Some(raw_path) = app_id.strip_prefix("portable:") {
+        return uninstall_external_portable_app(app_id, raw_path, quiet);
+    }
+
     let records = collect_app_records(false);
     let record = records
         .into_iter()
@@ -138,6 +143,105 @@ pub fn uninstall_app(app_id: &str, quiet: bool) -> Result<UninstallAppResult, St
     }
 
     Ok(result)
+}
+
+fn uninstall_external_portable_app(
+    app_id: &str,
+    raw_path: &str,
+    quiet: bool,
+) -> Result<UninstallAppResult, String> {
+    let path = std::path::PathBuf::from(raw_path);
+    if !path.is_dir() {
+        return Err(format!(
+            "Application folder is unavailable or its drive is disconnected: {raw_path}"
+        ));
+    }
+
+    let app_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Portable App")
+        .to_string();
+
+    if is_self_app(&app_name, None) {
+        return Err("Refused to uninstall CleanDesk while it is running.".to_string());
+    }
+
+    if !apps_deep::is_safe_app_install_dir(&path) || crate::safety::is_protected_path(&path) {
+        return Err(format!(
+            "Refused to remove protected or shared directory: {raw_path}"
+        ));
+    }
+
+    // If the folder bundles a native uninstaller (e.g. unins000.exe / uninstall.exe), run it first.
+    #[cfg(target_os = "windows")]
+    if let Some(uninstaller_exe) = apps_deep::find_bundled_uninstaller_in_dir(&path) {
+        let quoted = format!("\"{uninstaller_exe}\"");
+        let synthetic = AppRecord {
+            public: InstalledApp {
+                id: app_id.to_string(),
+                name: app_name.clone(),
+                publisher: None,
+                version: None,
+                install_date: None,
+                estimated_size_bytes: None,
+                measured_install_bytes: None,
+                related_data_bytes: 0,
+                total_footprint_bytes: None,
+                install_location: Some(raw_path.to_string()),
+                icon_data_url: None,
+                related_paths: Vec::new(),
+                has_quiet_uninstall: false,
+                source: AppInstallSource::ExternalPortable,
+                scope: "external".to_string(),
+                is_system_component: false,
+                can_uninstall: true,
+                drive_letter: None,
+                drive_label: None,
+                is_external_drive: true,
+                is_drive_offline: false,
+            },
+            display_icon: None,
+            uninstall_command: Some(quoted),
+            quiet_uninstall_command: None,
+        };
+        let result = execute_native_uninstall(&synthetic, quiet)?;
+        if result.success {
+            append_audit_entry(&AuditEntry {
+                timestamp: Utc::now().to_rfc3339(),
+                mode: DeleteMode::Permanent,
+                total_freed_bytes: 0,
+                succeeded: 1,
+                failed: 0,
+                paths: vec![format!("uninstall:{app_name}")],
+            });
+        }
+        return Ok(result);
+    }
+
+    let _ = quiet;
+    // Portable app without a dedicated uninstaller: safely move folder to OS Trash / Recycle Bin.
+    trash::delete(&path)
+        .map_err(|e| format!("Failed to move '{}' to Recycle Bin: {e}", path.display()))?;
+
+    append_audit_entry(&AuditEntry {
+        timestamp: Utc::now().to_rfc3339(),
+        mode: DeleteMode::Trash,
+        total_freed_bytes: 0,
+        succeeded: 1,
+        failed: 0,
+        paths: vec![raw_path.to_string()],
+    });
+
+    Ok(UninstallAppResult {
+        app_id: app_id.to_string(),
+        app_name: app_name.clone(),
+        success: true,
+        launched_interactive: false,
+        exit_code: Some(0),
+        requires_admin: false,
+        message: format!("Moved '{app_name}' to Recycle Bin."),
+    })
 }
 
 pub(crate) fn is_self_app(name: &str, publisher: Option<&str>) -> bool {
@@ -696,6 +800,10 @@ fn collect_app_records(include_icons: bool) -> Vec<AppRecord> {
                             scope: scope.to_string(),
                             is_system_component: is_sys,
                             can_uninstall: !is_self,
+                            drive_letter: None,
+                            drive_label: None,
+                            is_external_drive: false,
+                            is_drive_offline: false,
                         },
                         display_icon,
                         uninstall_command,
@@ -768,7 +876,7 @@ fn is_generic_windows_runner(path_str: &str) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn find_exe_in_install_location(dir: &str, app_name: &str) -> Option<String> {
+pub(crate) fn find_exe_in_install_location(dir: &str, app_name: &str) -> Option<String> {
     let dir_path = std::path::Path::new(dir);
     if !dir_path.is_dir() {
         return None;
@@ -880,7 +988,7 @@ fn resolve_windows_app_icon(
 }
 
 #[cfg(target_os = "windows")]
-fn extract_windows_icon_png(path: &str, index: i32) -> Option<String> {
+pub(crate) fn extract_windows_icon_png(path: &str, index: i32) -> Option<String> {
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::ptr::{null_mut, slice_from_raw_parts};
@@ -1408,6 +1516,10 @@ fn collect_app_records(include_icons: bool) -> Vec<AppRecord> {
                     scope: scope.to_string(),
                     is_system_component: is_apple_system,
                     can_uninstall: !is_self && !is_apple_system,
+                    drive_letter: None,
+                    drive_label: None,
+                    is_external_drive: false,
+                    is_drive_offline: false,
                 },
                 display_icon: icon_file,
                 uninstall_command: Some(path_str),
@@ -1595,6 +1707,10 @@ fn collect_app_records(include_icons: bool) -> Vec<AppRecord> {
                         scope: scope.to_string(),
                         is_system_component: false,
                         can_uninstall: !is_self,
+                        drive_letter: None,
+                        drive_label: None,
+                        is_external_drive: false,
+                        is_drive_offline: false,
                     },
                     display_icon: None,
                     uninstall_command: Some(app_id.to_string()),
@@ -1808,6 +1924,10 @@ mod tests {
                 scope: "system".to_string(),
                 is_system_component: false,
                 can_uninstall: true,
+                drive_letter: None,
+                drive_label: None,
+                is_external_drive: false,
+                is_drive_offline: false,
             },
             display_icon: None,
             uninstall_command: Some("demo.exe".to_string()),
@@ -1833,6 +1953,10 @@ mod tests {
                 scope: "system".to_string(),
                 is_system_component: false,
                 can_uninstall: true,
+                drive_letter: None,
+                drive_label: None,
+                is_external_drive: false,
+                is_drive_offline: false,
             },
             display_icon: None,
             uninstall_command: Some("demo.exe".to_string()),

@@ -2,13 +2,15 @@ use crate::memory;
 use crate::permissions::{build_platform_info, open_fda_settings, spawn_elevated_self};
 use crate::AppState;
 use cleaner_core::{
-    clean_targets, collect_disk_health, list_disks, list_installed_apps, load_config,
-    read_audit_logs, run_deep_app_scan, run_disk_maintenance, run_duplicate_scan, run_scan,
-    run_storage_analysis, save_config, scan_app_leftovers, uninstall_app, AppConfig,
-    AppLeftoverItem, AuditEntry, CleanReport, CleanTargetRequest, DeleteMode, DiskHealthReport,
-    DiskInfo, DiskMaintenanceAction, DiskMaintenanceResult, DuplicateScanSummary,
-    InstalledAppsSummary, MaintenanceLogEvent, PlatformInfo, ProgressEvent, ScanScope, ScanSummary,
-    StorageAnalysisSummary, UninstallAppResult,
+    clean_targets, collect_disk_health, execute_relocation, inspect_custom_relocation_path,
+    list_disks, list_installed_apps, load_config, read_audit_logs, remove_relocation_record,
+    restore_relocation, run_deep_app_scan, run_disk_maintenance, run_duplicate_scan, run_scan,
+    run_storage_analysis, save_config, scan_app_leftovers, scan_relocation_candidates,
+    uninstall_app, AppConfig, AppLeftoverItem, AuditEntry, CleanReport, CleanTargetRequest,
+    DeleteMode, DiskHealthReport, DiskInfo, DiskMaintenanceAction, DiskMaintenanceResult,
+    DuplicateScanSummary, InstalledAppsSummary, MaintenanceLogEvent, PlatformInfo, ProgressEvent,
+    RelocatedRecord, RelocationCandidate, RelocationRequest, RelocationResult,
+    RelocationScanSummary, ScanScope, ScanSummary, StorageAnalysisSummary, UninstallAppResult,
 };
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -277,4 +279,68 @@ pub fn set_window_appearance(
 ) {
     let style = surface_style.as_deref().unwrap_or("default");
     crate::backdrop::apply_window_backdrop(&window, theme != "light", style);
+}
+
+#[tauri::command]
+pub async fn scan_relocation_candidates_cmd(
+    state: State<'_, AppState>,
+) -> Result<RelocationScanSummary, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    tauri::async_runtime::spawn_blocking(scan_relocation_candidates)
+        .await
+        .map_err(|e| format!("Relocation scan panicked: {e}"))
+}
+
+#[tauri::command]
+pub async fn inspect_relocation_path_cmd(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<RelocationCandidate, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    tauri::async_runtime::spawn_blocking(move || inspect_custom_relocation_path(&path))
+        .await
+        .map_err(|e| format!("Relocation path inspect panicked: {e}"))?
+}
+
+#[tauri::command]
+pub async fn execute_relocation_cmd(
+    request: RelocationRequest,
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<RelocationResult, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        execute_relocation(&request, &cancel, move |event| {
+            let _ = on_progress.send(event);
+        })
+    })
+    .await
+    .map_err(|e| format!("Relocation task panicked: {e}"))?
+}
+
+#[tauri::command]
+pub async fn restore_relocation_cmd(
+    record_id: String,
+    on_progress: Channel<ProgressEvent>,
+    state: State<'_, AppState>,
+) -> Result<RelocationResult, String> {
+    let _guard = ActiveTaskGuard::acquire(&state);
+    let cancel = state.cancel_flag.clone();
+    cancel.store(false, Ordering::Relaxed);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        restore_relocation(&record_id, &cancel, move |event| {
+            let _ = on_progress.send(event);
+        })
+    })
+    .await
+    .map_err(|e| format!("Restore relocation task panicked: {e}"))?
+}
+
+#[tauri::command]
+pub fn remove_relocation_record_cmd(record_id: String) -> Result<Vec<RelocatedRecord>, String> {
+    remove_relocation_record(&record_id)
 }

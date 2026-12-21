@@ -56,6 +56,18 @@ where
         base_records.extend(store_records);
     }
 
+    // 1b. Discover standalone / portable / game apps on all connected data & external drives
+    // (including removable USB/NVMe enclosures such as external ROG SSDs).
+    let connected_drives = discover_connected_drives();
+    if !cancel.load(Ordering::Relaxed) {
+        let external_records =
+            collect_external_and_data_drive_apps(&base_records, &connected_drives, &wl, cancel);
+        if !external_records.is_empty() {
+            base_records.extend(external_records);
+        }
+    }
+    annotate_records_drive_info(&mut base_records, &connected_drives);
+
     // Build complete matching index of ALL installed apps (including system components)
     // BEFORE filtering so orphaned-leftover detection never false-positives on active apps.
     let mut active_keys: HashSet<String> = HashSet::with_capacity(base_records.len() * 4);
@@ -80,9 +92,9 @@ where
         app_keys_list.push(keys);
     }
 
-    // Also include top-level directories from Program Files / LocalAppData\Programs so
-    // portable apps without registry entries are never flagged as orphaned.
-    for dir_key in collect_installed_program_dir_keys() {
+    // Also include top-level directories from Program Files / LocalAppData\Programs and
+    // connected data/external drives so portable apps are never flagged as orphaned.
+    for dir_key in collect_installed_program_dir_keys(&connected_drives) {
         active_keys.insert(dir_key);
     }
 
@@ -507,7 +519,7 @@ fn get_app_data_roots() -> Vec<(PathBuf, &'static str, &'static str, RiskLevel)>
     roots
 }
 
-fn collect_installed_program_dir_keys() -> Vec<String> {
+fn collect_installed_program_dir_keys(drives: &[ConnectedDriveMeta]) -> Vec<String> {
     let mut keys = Vec::new();
     let mut dirs_to_scan: Vec<PathBuf> = Vec::new();
 
@@ -521,9 +533,21 @@ fn collect_installed_program_dir_keys() -> Vec<String> {
         if let Ok(local) = std::env::var("LOCALAPPDATA") {
             dirs_to_scan.push(PathBuf::from(local).join("Programs"));
         }
+        for drive in drives {
+            if drive.is_system_drive {
+                continue;
+            }
+            for rel in EXTERNAL_APP_CONTAINERS {
+                let candidate = drive.mount_path.join(rel);
+                if candidate.is_dir() {
+                    dirs_to_scan.push(candidate);
+                }
+            }
+        }
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = drives;
         dirs_to_scan.push(PathBuf::from("/Applications"));
         if let Some(base) = BaseDirs::new() {
             dirs_to_scan.push(base.home_dir().join("Applications"));
@@ -531,6 +555,7 @@ fn collect_installed_program_dir_keys() -> Vec<String> {
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = drives;
         dirs_to_scan.push(PathBuf::from("/opt"));
     }
 
@@ -562,19 +587,51 @@ pub(crate) fn is_safe_app_install_dir(path: &Path) -> bool {
         .to_lowercase();
 
     // Never measure or treat shared container roots themselves as a single app's folder
-    let forbidden_exact = [
-        "c:/program files",
-        "c:/program files (x86)",
-        "c:/programdata",
-        "c:/windows",
-        "c:/users",
-        "/applications",
-        "/system/applications",
-        "/usr",
-        "/usr/local",
-        "/opt",
+    // (on ANY drive letter, including secondary / external drives).
+    let relative_to_drive = if norm.len() >= 2 && norm.as_bytes()[1] == b':' {
+        norm[2..].trim_start_matches('/')
+    } else {
+        norm.trim_start_matches('/')
+    };
+
+    if relative_to_drive.is_empty() {
+        return false;
+    }
+
+    let forbidden_relative = [
+        "program files",
+        "program files (x86)",
+        "programdata",
+        "windows",
+        "users",
+        "apps",
+        "applications",
+        "programs",
+        "software",
+        "tools",
+        "portable",
+        "portableapps",
+        "games",
+        "game",
+        "xboxgames",
+        "epic games",
+        "riot games",
+        "ea games",
+        "steam",
+        "steamlibrary",
+        "steamlibrary/steamapps",
+        "steamlibrary/steamapps/common",
+        "steam/steamapps",
+        "steam/steamapps/common",
+        "ubisoft game launcher",
+        "ubisoft game launcher/games",
+        "windowsapps",
+        "system/applications",
+        "usr",
+        "usr/local",
+        "opt",
     ];
-    if forbidden_exact.contains(&norm.as_str()) {
+    if forbidden_relative.contains(&relative_to_drive) {
         return false;
     }
 
@@ -1028,80 +1085,195 @@ pub(crate) fn is_protected_orphan_folder(norm_key: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn collect_windows_store_records() -> Vec<AppRecord> {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
+    use std::ffi::c_void;
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    type HKey = *mut c_void;
+    const HKEY_CURRENT_USER: HKey = 0x8000_0001usize as HKey;
+    const KEY_READ: u32 = 0x0002_0019;
+    const ERROR_SUCCESS: i32 = 0;
+    const ERROR_NO_MORE_ITEMS: i32 = 259;
+    const REG_SZ: u32 = 1;
+    const REG_EXPAND_SZ: u32 = 2;
 
-    let ps_script = r#"
-        $ErrorActionPreference = 'SilentlyContinue'
-        $pkgs = Get-AppxPackage | Where-Object {
-            -not $_.IsFramework -and -not $_.NonRemovable -and $_.SignatureKind -eq 'Store' -and $_.InstallLocation
-        } | Select-Object Name, PackageFullName, Publisher, Version, InstallLocation
-        if ($pkgs) { $pkgs | ConvertTo-Json -Compress }
-    "#;
-
-    let Ok(output) = Command::new("powershell")
-        .args(["-NoProfile", "-NonInteractive", "-Command", ps_script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-    else {
-        return Vec::new();
-    };
-
-    if !output.status.success() {
-        return Vec::new();
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(
+            h_key: HKey,
+            lp_sub_key: *const u16,
+            ul_options: u32,
+            sam_desired: u32,
+            phk_result: *mut HKey,
+        ) -> i32;
+        fn RegEnumKeyExW(
+            h_key: HKey,
+            dw_index: u32,
+            lp_name: *mut u16,
+            lpcch_name: *mut u32,
+            lp_reserved: *mut u32,
+            lp_class: *mut u16,
+            lpcch_class: *mut u32,
+            lpft_last_write_time: *mut c_void,
+        ) -> i32;
+        fn RegQueryValueExW(
+            h_key: HKey,
+            lp_value_name: *const u16,
+            lp_reserved: *mut u32,
+            lp_type: *mut u32,
+            lp_data: *mut u8,
+            lpcb_data: *mut u32,
+        ) -> i32;
+        fn RegCloseKey(h_key: HKey) -> i32;
     }
 
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if stdout.is_empty() {
-        return Vec::new();
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&stdout) else {
-        return Vec::new();
-    };
+    unsafe fn read_reg_string(key: HKey, value_name: &str) -> Option<String> {
+        let wide_name = to_wide(value_name);
+        let mut val_type: u32 = 0;
+        let mut byte_len: u32 = 0;
 
-    let items: Vec<&serde_json::Value> = match &val {
-        serde_json::Value::Array(arr) => arr.iter().collect(),
-        serde_json::Value::Object(_) => vec![&val],
-        _ => return Vec::new(),
+        let rc = RegQueryValueExW(
+            key,
+            wide_name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut val_type,
+            std::ptr::null_mut(),
+            &mut byte_len,
+        );
+        if rc != ERROR_SUCCESS || (val_type != REG_SZ && val_type != REG_EXPAND_SZ) || byte_len < 2
+        {
+            return None;
+        }
+
+        let mut buf = vec![0u8; byte_len as usize];
+        let mut actual_len = byte_len;
+        let rc = RegQueryValueExW(
+            key,
+            wide_name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut val_type,
+            buf.as_mut_ptr(),
+            &mut actual_len,
+        );
+        if rc != ERROR_SUCCESS {
+            return None;
+        }
+
+        let u16_count = (actual_len as usize) / 2;
+        let mut wide = Vec::with_capacity(u16_count);
+        for chunk in buf[..u16_count * 2].as_chunks::<2>().0 {
+            let unit = u16::from_le_bytes(*chunk);
+            if unit == 0 {
+                break;
+            }
+            wide.push(unit);
+        }
+        let decoded = String::from_utf16_lossy(&wide).trim().to_string();
+        if decoded.is_empty() {
+            None
+        } else {
+            Some(decoded)
+        }
+    }
+
+    // Read installed MSIX/Store packages natively from the Windows AppModel registry
+    // instead of spawning hidden PowerShell (which triggers Windows Security heuristics
+    // when running elevated).
+    let root_path = to_wide(
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages",
+    );
+    let mut root_key: HKey = std::ptr::null_mut();
+    let rc = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            root_path.as_ptr(),
+            0,
+            KEY_READ,
+            &mut root_key,
+        )
     };
+    if rc != ERROR_SUCCESS || root_key.is_null() {
+        return Vec::new();
+    }
 
     let mut records = Vec::new();
     let mut seen_pkg = HashSet::new();
+    let mut index: u32 = 0;
 
-    for item in items {
-        let Some(pkg_full) = item.get("PackageFullName").and_then(|v| v.as_str()) else {
-            continue;
+    loop {
+        let mut name_buf = [0u16; 512];
+        let mut name_len: u32 = name_buf.len() as u32;
+        let enum_rc = unsafe {
+            RegEnumKeyExW(
+                root_key,
+                index,
+                name_buf.as_mut_ptr(),
+                &mut name_len,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
         };
-        if pkg_full.is_empty() || !seen_pkg.insert(pkg_full.to_string()) {
+        index += 1;
+
+        if enum_rc == ERROR_NO_MORE_ITEMS {
+            break;
+        }
+        if enum_rc != ERROR_SUCCESS {
             continue;
         }
-        let raw_name = item
-            .get("Name")
-            .and_then(|v| v.as_str())
-            .unwrap_or(pkg_full);
-        let version = item
-            .get("Version")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .filter(|s| !s.is_empty());
-        let install_loc = item
-            .get("InstallLocation")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-            .filter(|s| !s.is_empty());
 
-        let (manifest_name, manifest_pub, icon_data_url) = install_loc
-            .as_deref()
-            .map(parse_appx_manifest_metadata)
-            .unwrap_or((None, None, None));
+        let pkg_full = String::from_utf16_lossy(&name_buf[..name_len as usize]);
+        if pkg_full.is_empty() || !seen_pkg.insert(pkg_full.clone()) {
+            continue;
+        }
 
-        let display_name = manifest_name.unwrap_or_else(|| humanize_store_pkg_name(raw_name));
-        let publisher = manifest_pub.or_else(|| {
-            item.get("Publisher")
-                .and_then(|v| v.as_str())
+        let sub_wide = to_wide(&pkg_full);
+        let mut sub_key: HKey = std::ptr::null_mut();
+        let open_rc = unsafe {
+            RegOpenKeyExW(root_key, sub_wide.as_ptr(), 0, KEY_READ, &mut sub_key)
+        };
+        if open_rc != ERROR_SUCCESS || sub_key.is_null() {
+            continue;
+        }
+
+        let install_loc = unsafe { read_reg_string(sub_key, "PackageRootFolder") };
+        unsafe {
+            RegCloseKey(sub_key);
+        }
+
+        let Some(install_loc) = install_loc.filter(|s| !s.is_empty()) else {
+            continue;
+        };
+
+        // Keep only Store/WindowsApps packages; skip inbox OS SystemApps & ImmersiveControlPanel
+        let loc_lower = install_loc.to_ascii_lowercase();
+        if !loc_lower.contains(r"\windowsapps\") {
+            continue;
+        }
+
+        let details = parse_appx_manifest_details(&install_loc);
+        if details.is_framework || details.is_resource {
+            continue;
+        }
+
+        // PackageFullName format: <Name>_<Version>_<Arch>_<ResourceId>_<PublisherId>
+        let mut parts = pkg_full.split('_');
+        let fallback_name = parts.next().unwrap_or(&pkg_full);
+        let fallback_version = parts.next().filter(|s| !s.is_empty()).map(str::to_string);
+
+        let raw_name = details.identity_name.as_deref().unwrap_or(fallback_name);
+        let version = details.version.or(fallback_version);
+        let display_name = details
+            .display_name
+            .unwrap_or_else(|| humanize_store_pkg_name(raw_name));
+        let publisher = details.publisher_display.or_else(|| {
+            details
+                .identity_publisher
+                .as_deref()
                 .and_then(parse_cn_from_publisher)
         });
 
@@ -1111,11 +1283,11 @@ pub(crate) fn collect_windows_store_records() -> Vec<AppRecord> {
             || raw_name.starts_with("Microsoft.UI.Xaml")
             || raw_name.starts_with("Microsoft.NET.")
             || raw_name.starts_with("Microsoft.DirectX")
-            || raw_name.starts_with("Microsoft.Services.Store");
+            || raw_name.starts_with("Microsoft.Services.Store")
+            || raw_name.starts_with("Microsoft.WindowsAppRuntime");
 
-        let install_date = install_loc
-            .as_deref()
-            .and_then(|p| fs::metadata(p).ok())
+        let install_date = fs::metadata(&install_loc)
+            .ok()
             .and_then(|m| m.modified().ok())
             .map(|st| {
                 let dt: chrono::DateTime<chrono::Utc> = st.into();
@@ -1133,19 +1305,27 @@ pub(crate) fn collect_windows_store_records() -> Vec<AppRecord> {
                 measured_install_bytes: None,
                 related_data_bytes: 0,
                 total_footprint_bytes: None,
-                install_location: install_loc,
-                icon_data_url,
+                install_location: Some(install_loc),
+                icon_data_url: details.icon_data_url,
                 related_paths: Vec::new(),
                 has_quiet_uninstall: true,
                 source: AppInstallSource::WindowsStore,
                 scope: "user".to_string(),
                 is_system_component: is_sys,
                 can_uninstall: !is_self,
+                drive_letter: None,
+                drive_label: None,
+                is_external_drive: false,
+                is_drive_offline: false,
             },
             display_icon: None,
-            uninstall_command: Some(pkg_full.to_string()),
-            quiet_uninstall_command: Some(pkg_full.to_string()),
+            uninstall_command: Some(pkg_full.clone()),
+            quiet_uninstall_command: Some(pkg_full),
         });
+    }
+
+    unsafe {
+        RegCloseKey(root_key);
     }
 
     records
@@ -1212,25 +1392,79 @@ pub(crate) fn uninstall_windows_store_app(
 }
 
 #[cfg(target_os = "windows")]
-fn parse_appx_manifest_metadata(
-    install_dir: &str,
-) -> (Option<String>, Option<String>, Option<String>) {
+#[derive(Default)]
+struct AppxManifestDetails {
+    identity_name: Option<String>,
+    identity_publisher: Option<String>,
+    version: Option<String>,
+    display_name: Option<String>,
+    publisher_display: Option<String>,
+    icon_data_url: Option<String>,
+    is_framework: bool,
+    is_resource: bool,
+}
+
+#[cfg(target_os = "windows")]
+fn parse_appx_manifest_details(install_dir: &str) -> AppxManifestDetails {
     let manifest_path = Path::new(install_dir).join("AppxManifest.xml");
     let Ok(xml) = fs::read_to_string(&manifest_path) else {
-        return (None, None, None);
+        return AppxManifestDetails::default();
     };
+
+    let identity_tag = extract_xml_open_tag(&xml, "Identity");
+    let identity_name = identity_tag.and_then(|t| extract_xml_attr(t, "Name"));
+    let identity_publisher = identity_tag.and_then(|t| extract_xml_attr(t, "Publisher"));
+    let version = identity_tag.and_then(|t| extract_xml_attr(t, "Version"));
+
+    let is_framework = extract_xml_tag(&xml, "Framework")
+        .map(|s| s.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let is_resource = extract_xml_tag(&xml, "ResourcePackage")
+        .map(|s| s.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
 
     let display_name = extract_xml_tag(&xml, "DisplayName")
         .filter(|s| !s.starts_with("ms-resource:") && !s.is_empty());
-    let publisher = extract_xml_tag(&xml, "PublisherDisplayName")
+    let publisher_display = extract_xml_tag(&xml, "PublisherDisplayName")
         .filter(|s| !s.starts_with("ms-resource:") && !s.is_empty());
     let logo_rel = extract_xml_tag(&xml, "Logo");
 
-    let icon_url = logo_rel
+    let icon_data_url = logo_rel
         .as_deref()
         .and_then(|rel| load_appx_logo_png(Path::new(install_dir), rel));
 
-    (display_name, publisher, icon_url)
+    AppxManifestDetails {
+        identity_name,
+        identity_publisher,
+        version,
+        display_name,
+        publisher_display,
+        icon_data_url,
+        is_framework,
+        is_resource,
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn extract_xml_open_tag<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    let needle = format!("<{tag}");
+    let start = xml.find(&needle)?;
+    let rest = &xml[start..];
+    let end = rest.find('>')?;
+    Some(&rest[..=end])
+}
+
+#[cfg(target_os = "windows")]
+fn extract_xml_attr(tag_text: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let start = tag_text.find(&needle)? + needle.len();
+    let end = tag_text[start..].find('"')? + start;
+    let val = tag_text[start..end].trim();
+    if val.is_empty() {
+        None
+    } else {
+        Some(val.to_string())
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -1308,6 +1542,678 @@ fn parse_cn_from_publisher(raw: &str) -> Option<String> {
         }
     }
     None
+}
+
+// ============================================================================
+// Multi-Drive & External / Removable Drive App Discovery (incl. USB/NVMe SSDs)
+// ============================================================================
+
+#[cfg(target_os = "windows")]
+const EXTERNAL_APP_CONTAINERS: &[&str] = &[
+    "Program Files",
+    "Program Files (x86)",
+    "Apps",
+    "Applications",
+    "Programs",
+    "Software",
+    "Tools",
+    "Portable",
+    "PortableApps",
+    "Games",
+    "Game",
+    "XboxGames",
+    "Epic Games",
+    "Riot Games",
+    "EA Games",
+    "Battle.net",
+    r"SteamLibrary\steamapps\common",
+    r"Steam\steamapps\common",
+    r"Ubisoft Game Launcher\games",
+];
+
+#[cfg(target_os = "windows")]
+const SYSTEM_DRIVE_EXTRA_CONTAINERS: &[&str] = &[
+    "Games",
+    "Portable",
+    "PortableApps",
+    "XboxGames",
+    r"SteamLibrary\steamapps\common",
+    r"Program Files (x86)\Steam\steamapps\common",
+    r"Program Files\Epic Games",
+];
+
+#[derive(Debug, Clone)]
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+struct ConnectedDriveMeta {
+    /// Uppercase drive letter like `"C:"`, `"D:"`, `"E:"` on Windows, or mount path on Unix.
+    letter: String,
+    label: Option<String>,
+    mount_path: PathBuf,
+    is_external: bool,
+    is_system_drive: bool,
+}
+
+#[cfg(target_os = "windows")]
+fn system_drive_letter() -> String {
+    std::env::var("SystemDrive")
+        .unwrap_or_else(|_| "C:".to_string())
+        .trim()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_uppercase()
+}
+
+/// Checks whether a Windows volume (e.g. `"E:"`) sits on a USB bus (0x07) using
+/// metadata-only `CreateFileW(0)` + `IOCTL_STORAGE_QUERY_PROPERTY`.
+/// This accurately identifies external USB-to-NVMe enclosures (such as ASUS ROG Strix Arion)
+/// that report themselves as fixed disks rather than removable media, without requiring Admin
+/// or write access.
+#[cfg(target_os = "windows")]
+fn is_usb_bus_volume(drive_letter: &str) -> bool {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+    use std::ptr::{null, null_mut};
+
+    type Handle = *mut c_void;
+    const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+    const OPEN_EXISTING: u32 = 3;
+    const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+    const STORAGE_DEVICE_PROPERTY: u32 = 0;
+    const BUS_TYPE_USB: u32 = 0x07;
+
+    #[repr(C)]
+    struct StoragePropertyQuery {
+        property_id: u32,
+        query_type: u32,
+        additional_parameters: [u8; 4],
+    }
+
+    #[repr(C)]
+    struct StorageDeviceDescriptorHeader {
+        version: u32,
+        size: u32,
+        device_type: u8,
+        device_type_modifier: u8,
+        removable_media: u8,
+        command_queueing: u8,
+        vendor_id_offset: u32,
+        product_id_offset: u32,
+        product_revision_offset: u32,
+        serial_number_offset: u32,
+        bus_type: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateFileW(
+            lp_file_name: *const u16,
+            dw_desired_access: u32,
+            dw_share_mode: u32,
+            lp_security_attributes: *const c_void,
+            dw_creation_disposition: u32,
+            dw_flags_and_attributes: u32,
+            h_template_file: Handle,
+        ) -> Handle;
+        fn DeviceIoControl(
+            h_device: Handle,
+            dw_io_control_code: u32,
+            lp_in_buffer: *const c_void,
+            n_in_buffer_size: u32,
+            lp_out_buffer: *mut c_void,
+            n_out_buffer_size: u32,
+            lp_bytes_returned: *mut u32,
+            lp_overlapped: *mut c_void,
+        ) -> i32;
+        fn CloseHandle(h_object: Handle) -> i32;
+    }
+
+    let letter = drive_letter.trim_end_matches(['\\', '/']);
+    let dev_path: Vec<u16> = format!(r"\\.\{letter}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+
+    let handle = unsafe {
+        CreateFileW(
+            dev_path.as_ptr(),
+            0, // metadata-only: no Admin, no write access
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            null(),
+            OPEN_EXISTING,
+            0,
+            null_mut(),
+        )
+    };
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return false;
+    }
+
+    let query = StoragePropertyQuery {
+        property_id: STORAGE_DEVICE_PROPERTY,
+        query_type: 0,
+        additional_parameters: [0; 4],
+    };
+    let mut out = [0u8; 512];
+    let mut returned: u32 = 0;
+
+    let ok = unsafe {
+        DeviceIoControl(
+            handle,
+            IOCTL_STORAGE_QUERY_PROPERTY,
+            (&query as *const StoragePropertyQuery).cast::<c_void>(),
+            size_of::<StoragePropertyQuery>() as u32,
+            out.as_mut_ptr().cast::<c_void>(),
+            out.len() as u32,
+            &mut returned,
+            null_mut(),
+        )
+    };
+    unsafe {
+        CloseHandle(handle);
+    }
+
+    if ok == 0 || (returned as usize) < size_of::<StorageDeviceDescriptorHeader>() {
+        return false;
+    }
+    let header = unsafe { &*(out.as_ptr().cast::<StorageDeviceDescriptorHeader>()) };
+    header.bus_type == BUS_TYPE_USB || header.removable_media != 0
+}
+
+fn discover_connected_drives() -> Vec<ConnectedDriveMeta> {
+    let disks = crate::scanner::list_disks();
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+
+    #[cfg(target_os = "windows")]
+    let sys_letter = system_drive_letter();
+
+    for disk in disks {
+        let mount = disk.mount_point.trim();
+        if mount.is_empty() {
+            continue;
+        }
+        #[cfg(target_os = "windows")]
+        let (letter, is_system_drive, is_external) = {
+            let trimmed = mount.trim_end_matches(['\\', '/']).to_ascii_uppercase();
+            if trimmed.len() != 2 || !trimmed.ends_with(':') {
+                continue;
+            }
+            let is_sys = trimmed == sys_letter;
+            let is_ext = !is_sys && (disk.is_removable || is_usb_bus_volume(&trimmed));
+            (trimmed, is_sys, is_ext)
+        };
+
+        #[cfg(not(target_os = "windows"))]
+        let (letter, is_system_drive, is_external) = {
+            let is_sys = mount == "/";
+            (mount.to_string(), is_sys, disk.is_removable)
+        };
+
+        if !seen.insert(letter.clone()) {
+            continue;
+        }
+
+        let label = {
+            let n = disk.name.trim();
+            if n.is_empty() {
+                None
+            } else {
+                Some(n.to_string())
+            }
+        };
+
+        result.push(ConnectedDriveMeta {
+            letter,
+            label,
+            mount_path: PathBuf::from(mount),
+            is_external,
+            is_system_drive,
+        });
+    }
+
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn extract_drive_letter_from_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"');
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        Some(format!("{}:", (bytes[0] as char).to_ascii_uppercase()))
+    } else {
+        None
+    }
+}
+
+pub(crate) fn annotate_apps_drive_info(apps: &mut [InstalledApp]) {
+    let drives = discover_connected_drives();
+    annotate_installed_apps_with_drives(apps, &drives);
+}
+
+fn annotate_records_drive_info(records: &mut [AppRecord], drives: &[ConnectedDriveMeta]) {
+    #[cfg(target_os = "windows")]
+    let sys_letter = system_drive_letter();
+
+    for rec in records.iter_mut() {
+        apply_drive_meta_to_app(
+            &mut rec.public,
+            drives,
+            #[cfg(target_os = "windows")]
+            &sys_letter,
+        );
+    }
+}
+
+fn annotate_installed_apps_with_drives(apps: &mut [InstalledApp], drives: &[ConnectedDriveMeta]) {
+    #[cfg(target_os = "windows")]
+    let sys_letter = system_drive_letter();
+
+    for app in apps.iter_mut() {
+        apply_drive_meta_to_app(
+            app,
+            drives,
+            #[cfg(target_os = "windows")]
+            &sys_letter,
+        );
+    }
+}
+
+fn apply_drive_meta_to_app(
+    app: &mut InstalledApp,
+    drives: &[ConnectedDriveMeta],
+    #[cfg(target_os = "windows")] sys_letter: &str,
+) {
+    #[cfg(target_os = "windows")]
+    {
+        let Some(loc) = app.install_location.as_deref() else {
+            return;
+        };
+        let Some(letter) = extract_drive_letter_from_path(loc) else {
+            return;
+        };
+        if let Some(drive) = drives.iter().find(|d| d.letter == letter) {
+            app.drive_letter = Some(drive.letter.clone());
+            app.drive_label = drive.label.clone();
+            app.is_external_drive = drive.is_external;
+            app.is_drive_offline = false;
+        } else {
+            // The drive letter referenced by this app (e.g. a detached external ROG SSD)
+            // is currently disconnected.
+            app.drive_letter = Some(letter.clone());
+            app.drive_label = None;
+            app.is_external_drive = letter != sys_letter;
+            app.is_drive_offline = true;
+            app.can_uninstall = false;
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, drives);
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn find_bundled_uninstaller_in_dir(dir: &Path) -> Option<String> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return None;
+    };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if !lower.ends_with(".exe") {
+            continue;
+        }
+        if lower == "uninstall.exe"
+            || lower == "uninst.exe"
+            || lower == "uninstaller.exe"
+            || (lower.starts_with("unins") && lower.ends_with(".exe"))
+        {
+            return Some(path.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn is_ignored_external_root_folder(name_lower: &str) -> bool {
+    if name_lower.starts_with('.') || name_lower.starts_with('$') {
+        return true;
+    }
+    matches!(
+        name_lower,
+        "system volume information"
+            | "windows"
+            | "users"
+            | "programdata"
+            | "recovery"
+            | "perflogs"
+            | "msocache"
+            | "boot"
+            | "efi"
+            | "documents"
+            | "downloads"
+            | "pictures"
+            | "photos"
+            | "videos"
+            | "movies"
+            | "music"
+            | "audio"
+            | "desktop"
+            | "backup"
+            | "backups"
+            | "archive"
+            | "archives"
+            | "projects"
+            | "project"
+            | "workspace"
+            | "workspaces"
+            | "code"
+            | "dev"
+            | "work"
+            | "job"
+            | "personal"
+            | "private"
+            | "data"
+            | "temp"
+            | "tmp"
+            | "cache"
+            | "caches"
+            | "logs"
+            | "iso"
+            | "isos"
+            | "drivers"
+            | "driver"
+            | "setup"
+            | "installers"
+            | "installer"
+            | "onedrive"
+            | "dropbox"
+            | "google drive"
+            | "icloud"
+            | "windowsapps"
+            | "wpsystem"
+            | "wudownloadcache"
+            | "deliveryoptimization"
+            | "found.000"
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn normalize_win_path_key(raw: &str) -> String {
+    raw.trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+/// Checks whether a directory looks like a real installed / portable application or game
+/// (contains a non-installer `.exe` at depth 1 or inside a `bin`/`x64`/`game` subfolder,
+/// and for root-level folders also requires companion runtime files or an uninstaller so
+/// plain personal folders with a stray setup `.exe` are never misclassified).
+#[cfg(target_os = "windows")]
+fn inspect_app_directory(dir: &Path, is_root_level: bool) -> Option<(String, Option<String>)> {
+    let dir_str = dir.to_string_lossy().to_string();
+    let dir_name = dir.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let uninstaller = find_bundled_uninstaller_in_dir(dir);
+
+    let mut main_exe = crate::apps::find_exe_in_install_location(&dir_str, dir_name);
+    let mut has_companion_files = uninstaller.is_some();
+
+    if let Ok(rd) = fs::read_dir(dir) {
+        let mut subdirs_to_check: Vec<PathBuf> = Vec::new();
+        for entry in rd.flatten().take(80) {
+            let p = entry.path();
+            if p.is_file() {
+                if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                    let ext_l = ext.to_ascii_lowercase();
+                    if matches!(
+                        ext_l.as_str(),
+                        "dll" | "pak" | "pck" | "dat" | "asar" | "vpk" | "bin" | "ini" | "cfg"
+                    ) {
+                        has_companion_files = true;
+                    }
+                }
+            } else if p.is_dir() && main_exe.is_none() {
+                if let Some(sub_name) = p.file_name().and_then(|s| s.to_str()) {
+                    let sl = sub_name.to_ascii_lowercase();
+                    if matches!(
+                        sl.as_str(),
+                        "bin" | "bin64" | "x64" | "win64" | "app" | "application" | "game"
+                    ) {
+                        subdirs_to_check.push(p);
+                    }
+                }
+            }
+        }
+        if main_exe.is_none() {
+            for sub in subdirs_to_check {
+                let sub_str = sub.to_string_lossy().to_string();
+                if let Some(exe) = crate::apps::find_exe_in_install_location(&sub_str, dir_name) {
+                    main_exe = Some(exe);
+                    has_companion_files = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    let exe = main_exe?;
+    if is_root_level && !has_companion_files {
+        return None;
+    }
+
+    Some((exe, uninstaller))
+}
+
+#[cfg(target_os = "windows")]
+fn collect_external_and_data_drive_apps(
+    existing_records: &[AppRecord],
+    drives: &[ConnectedDriveMeta],
+    whitelist: &NormalizedWhitelist,
+    cancel: &AtomicBool,
+) -> Vec<AppRecord> {
+    let mut existing_paths: HashSet<String> = HashSet::with_capacity(existing_records.len() * 2);
+    for rec in existing_records {
+        if let Some(loc) = rec.public.install_location.as_deref() {
+            let norm = normalize_win_path_key(loc);
+            if !norm.is_empty() {
+                existing_paths.insert(norm);
+            }
+        }
+    }
+
+    let mut discovered: Vec<AppRecord> = Vec::new();
+    let mut seen_paths: HashSet<String> = HashSet::new();
+    const MAX_EXTERNAL_APPS: usize = 250;
+
+    let mut register_candidate = |dir: PathBuf,
+                                  drive: &ConnectedDriveMeta,
+                                  container_label: &str,
+                                  is_root_level: bool| {
+        if discovered.len() >= MAX_EXTERNAL_APPS {
+            return;
+        }
+        if !dir.is_dir()
+            || is_reparse_or_symlink(&dir)
+            || !is_safe_app_install_dir(&dir)
+            || whitelist.is_inside(&dir)
+        {
+            return;
+        }
+
+        let dir_str = dir.to_string_lossy().to_string();
+        let norm_key = normalize_win_path_key(&dir_str);
+        if existing_paths.contains(&norm_key) || !seen_paths.insert(norm_key) {
+            return;
+        }
+
+        let Some(folder_name) = dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return;
+        };
+
+        if is_self_app(folder_name, None) {
+            return;
+        }
+
+        let Some((main_exe, uninstaller)) = inspect_app_directory(&dir, is_root_level) else {
+            return;
+        };
+
+        let icon_data_url = crate::apps::extract_windows_icon_png(&main_exe, 0);
+        let install_date = fs::metadata(&dir)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .map(|st| {
+                let dt: chrono::DateTime<chrono::Utc> = st.into();
+                dt.format("%Y-%m-%d").to_string()
+            });
+
+        let publisher = match drive.label.as_deref() {
+            Some(lbl) if !container_label.is_empty() => {
+                Some(format!("{} ({}) • {}", drive.letter, lbl, container_label))
+            }
+            Some(lbl) => Some(format!("{} ({})", drive.letter, lbl)),
+            None if !container_label.is_empty() => {
+                Some(format!("{} • {}", drive.letter, container_label))
+            }
+            None => Some(drive.letter.clone()),
+        };
+
+        discovered.push(AppRecord {
+            public: InstalledApp {
+                id: format!("portable:{dir_str}"),
+                name: folder_name.to_string(),
+                publisher,
+                version: None,
+                install_date,
+                estimated_size_bytes: None,
+                measured_install_bytes: None,
+                related_data_bytes: 0,
+                total_footprint_bytes: None,
+                install_location: Some(dir_str),
+                icon_data_url,
+                related_paths: Vec::new(),
+                has_quiet_uninstall: false,
+                source: AppInstallSource::ExternalPortable,
+                scope: if drive.is_external {
+                    "external".to_string()
+                } else {
+                    "portable".to_string()
+                },
+                is_system_component: false,
+                can_uninstall: true,
+                drive_letter: Some(drive.letter.clone()),
+                drive_label: drive.label.clone(),
+                is_external_drive: drive.is_external,
+                is_drive_offline: false,
+            },
+            display_icon: Some(main_exe),
+            uninstall_command: uninstaller,
+            quiet_uninstall_command: None,
+        });
+    };
+
+    for drive in drives {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+
+        if drive.is_system_drive {
+            // On the OS drive, only scan well-known game/portable libraries
+            // (Program Files is already covered by Registry).
+            for rel in SYSTEM_DRIVE_EXTRA_CONTAINERS {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let container = drive.mount_path.join(rel);
+                if !container.is_dir() || is_reparse_or_symlink(&container) {
+                    continue;
+                }
+                let Ok(rd) = fs::read_dir(&container) else {
+                    continue;
+                };
+                for entry in rd.flatten() {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    register_candidate(entry.path(), drive, rel, false);
+                }
+            }
+            continue;
+        }
+
+        // Non-system data drives & external drives (e.g. external ROG SSD):
+        // 1. Scan known app/game containers first
+        let mut container_names_lower: HashSet<String> = HashSet::new();
+        for rel in EXTERNAL_APP_CONTAINERS {
+            if let Some(top) = rel.split(['\\', '/']).next() {
+                container_names_lower.insert(top.to_ascii_lowercase());
+            }
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let container = drive.mount_path.join(rel);
+            if !container.is_dir() || is_reparse_or_symlink(&container) {
+                continue;
+            }
+            let Ok(rd) = fs::read_dir(&container) else {
+                continue;
+            };
+            for entry in rd.flatten() {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                register_candidate(entry.path(), drive, rel, false);
+            }
+        }
+
+        // 2. Also scan top-level app folders directly on the drive root (e.g. E:\Blender, E:\GameName)
+        let Ok(root_rd) = fs::read_dir(&drive.mount_path) else {
+            continue;
+        };
+        for entry in root_rd.flatten() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let lower = name.to_ascii_lowercase();
+            if container_names_lower.contains(&lower) || is_ignored_external_root_folder(&lower) {
+                continue;
+            }
+            register_candidate(path, drive, "", true);
+        }
+    }
+
+    discovered
+}
+
+#[cfg(not(target_os = "windows"))]
+fn collect_external_and_data_drive_apps(
+    _existing_records: &[AppRecord],
+    _drives: &[ConnectedDriveMeta],
+    _whitelist: &NormalizedWhitelist,
+    _cancel: &AtomicBool,
+) -> Vec<AppRecord> {
+    Vec::new()
 }
 
 #[cfg(test)]

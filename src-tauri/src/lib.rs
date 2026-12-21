@@ -102,6 +102,11 @@ pub fn run() {
             commands::scan_app_leftovers_cmd,
             commands::uninstall_app_cmd,
             commands::set_window_appearance,
+            commands::scan_relocation_candidates_cmd,
+            commands::inspect_relocation_path_cmd,
+            commands::execute_relocation_cmd,
+            commands::restore_relocation_cmd,
+            commands::remove_relocation_record_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CleanDesk application");

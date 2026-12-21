@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   AppWindow,
   ArrowDownWideNarrow,
+  ArrowRightLeft,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +21,8 @@ import {
   Square,
   Store,
   Trash2,
+  Unplug,
+  Usb,
 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { DryRunModal } from "@/components/DryRunModal";
@@ -186,6 +189,7 @@ export function AppsPage() {
     dismissUninstallResult,
     dismissPostUninstallLeftovers,
     dismissReport,
+    openRelocatorWithPath,
   } = useCleanerStore(
     useShallow((s) => ({
       language: s.config.language,
@@ -208,6 +212,7 @@ export function AppsPage() {
       dismissUninstallResult: s.dismissUninstallResult,
       dismissPostUninstallLeftovers: s.dismissPostUninstallLeftovers,
       dismissReport: s.dismissReport,
+      openRelocatorWithPath: s.openRelocatorWithPath,
     }))
   );
 
@@ -216,6 +221,7 @@ export function AppsPage() {
 
   const [viewMode, setViewMode] = useState<AppsViewMode>("installed");
   const [query, setQuery] = useState("");
+  const [driveFilter, setDriveFilter] = useState<string>("all");
   const [sortMode, setSortMode] = useState<SortMode>("size");
   const [showSystem, setShowSystem] = useState(false);
   const [expandedAppIds, setExpandedAppIds] = useState<Set<string>>(new Set());
@@ -240,6 +246,49 @@ export function AppsPage() {
     return installedApps.apps.filter((a) => a.isSystemComponent).length;
   }, [installedApps]);
 
+  const driveOptions = useMemo(() => {
+    if (!installedApps) return [];
+    const allowSystem = isAdvanced && showSystem;
+    const map = new Map<
+      string,
+      {
+        letter: string;
+        label: string | null;
+        isExternal: boolean;
+        isOffline: boolean;
+        count: number;
+      }
+    >();
+
+    for (const app of installedApps.apps) {
+      if (!allowSystem && app.isSystemComponent) continue;
+      const letter = app.driveLetter;
+      if (!letter) continue;
+      const existing = map.get(letter);
+      if (existing) {
+        existing.count += 1;
+        if (app.driveLabel && !existing.label) existing.label = app.driveLabel;
+        if (app.isExternalDrive) existing.isExternal = true;
+        if (app.isDriveOffline) existing.isOffline = true;
+      } else {
+        map.set(letter, {
+          letter,
+          label: app.driveLabel ?? null,
+          isExternal: Boolean(app.isExternalDrive),
+          isOffline: Boolean(app.isDriveOffline),
+          count: 1,
+        });
+      }
+    }
+
+    return [...map.values()].sort((a, b) => a.letter.localeCompare(b.letter));
+  }, [installedApps, showSystem, isAdvanced]);
+
+  const effectiveDriveFilter = useMemo(() => {
+    if (driveFilter === "all") return "all";
+    return driveOptions.some((d) => d.letter === driveFilter) ? driveFilter : "all";
+  }, [driveFilter, driveOptions]);
+
   const filteredApps = useMemo(() => {
     if (!installedApps) return [];
     const q = query.trim().toLowerCase();
@@ -247,10 +296,14 @@ export function AppsPage() {
 
     const list = installedApps.apps.filter((app) => {
       if (!allowSystem && app.isSystemComponent) return false;
+      if (effectiveDriveFilter !== "all" && app.driveLetter !== effectiveDriveFilter) {
+        return false;
+      }
       if (!q) return true;
       const inName = app.name.toLowerCase().includes(q);
       const inPub = app.publisher?.toLowerCase().includes(q) ?? false;
-      return inName || inPub;
+      const inPath = app.installLocation?.toLowerCase().includes(q) ?? false;
+      return inName || inPub || inPath;
     });
 
     return [...list].sort((a, b) => {
@@ -267,7 +320,7 @@ export function AppsPage() {
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
       );
     });
-  }, [installedApps, query, sortMode, showSystem, isAdvanced]);
+  }, [installedApps, query, sortMode, showSystem, isAdvanced, effectiveDriveFilter]);
 
   const filteredLeftovers = useMemo(() => {
     if (!installedApps) return [];
@@ -696,6 +749,71 @@ export function AppsPage() {
             </div>
           )}
 
+          {/* Drive Filter Strip (when multiple drives or external/offline drives are present) */}
+          {viewMode === "installed" &&
+            (driveOptions.length > 1 ||
+              driveOptions.some((d) => d.isExternal || d.isOffline)) && (
+              <div
+                role="group"
+                aria-label="Filter by drive"
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => setDriveFilter("all")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all duration-150",
+                    effectiveDriveFilter === "all"
+                      ? "border-accent-border bg-accent-soft text-accent-fg"
+                      : "border-border-subtle bg-surface-card text-fg-secondary hover:text-fg-primary"
+                  )}
+                >
+                  <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t.apps.allDrivesFilter}</span>
+                </button>
+
+                {driveOptions.map((drv) => {
+                  const active = effectiveDriveFilter === drv.letter;
+                  return (
+                    <button
+                      key={drv.letter}
+                      type="button"
+                      onClick={() => setDriveFilter(drv.letter)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all duration-150",
+                        active
+                          ? "border-accent-border bg-accent-soft text-accent-fg"
+                          : "border-border-subtle bg-surface-card text-fg-secondary hover:text-fg-primary"
+                      )}
+                    >
+                      {drv.isOffline ? (
+                        <Unplug className="h-3.5 w-3.5 text-risk-review-fg" aria-hidden="true" />
+                      ) : drv.isExternal ? (
+                        <Usb className="h-3.5 w-3.5 text-info-fg" aria-hidden="true" />
+                      ) : (
+                        <HardDrive className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span className="font-mono">{drv.letter}</span>
+                      {drv.label && <span className="max-w-[100px] truncate">{drv.label}</span>}
+                      {drv.isExternal && !drv.isOffline && (
+                        <span className="rounded bg-info-soft px-1 py-0.2 text-[10px] font-semibold text-info-fg">
+                          {t.apps.externalDriveTag}
+                        </span>
+                      )}
+                      {drv.isOffline && (
+                        <span className="rounded bg-risk-review-soft px-1 py-0.2 text-[10px] font-semibold text-risk-review-fg">
+                          {t.apps.offlineDriveBadge}
+                        </span>
+                      )}
+                      <span className="rounded-full bg-surface-subtle px-1.5 py-0.2 text-[10px] tabular-nums text-fg-muted">
+                        {drv.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
           {/* Search & Controls Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SearchInput
@@ -822,6 +940,38 @@ export function AppsPage() {
                                     </Badge>
                                   )}
 
+                                  {app.source === "external_portable" && (
+                                    <Badge tone="info" shape="pill">
+                                      <Usb className="h-3 w-3" aria-hidden="true" />
+                                      {t.apps.externalBadge}
+                                    </Badge>
+                                  )}
+
+                                  {app.driveLetter && (app.isExternalDrive || app.isDriveOffline || driveOptions.length > 1) && (
+                                    <Badge
+                                      tone={
+                                        app.isDriveOffline
+                                          ? "review"
+                                          : app.isExternalDrive
+                                            ? "accent"
+                                            : "neutral"
+                                      }
+                                      shape="tag"
+                                      mono
+                                    >
+                                      {app.isDriveOffline ? (
+                                        <Unplug className="h-3 w-3" aria-hidden="true" />
+                                      ) : app.isExternalDrive ? (
+                                        <Usb className="h-3 w-3" aria-hidden="true" />
+                                      ) : (
+                                        <HardDrive className="h-3 w-3" aria-hidden="true" />
+                                      )}
+                                      {app.driveLetter}
+                                      {app.driveLabel ? ` ${app.driveLabel}` : ""}
+                                      {app.isDriveOffline ? ` • ${t.apps.offlineDriveBadge}` : ""}
+                                    </Badge>
+                                  )}
+
                                   {app.isSystemComponent && (
                                     <Badge tone="review" shape="pill">
                                       {t.apps.systemBadge}
@@ -890,16 +1040,37 @@ export function AppsPage() {
                               </div>
 
                               <div className="flex items-center gap-1.5">
-                                {app.installLocation && (
-                                  <IconButton
-                                    ariaLabel={t.apps.openFolder}
-                                    onClick={() => void revealInFileManager(app.installLocation!)}
-                                  >
-                                    <FolderOpen className="h-4 w-4" aria-hidden="true" />
-                                  </IconButton>
+                                {app.installLocation && !app.isDriveOffline && (
+                                  <>
+                                    {!app.isSystemComponent &&
+                                      app.source !== "windows_store" &&
+                                      app.canUninstall && (
+                                        <IconButton
+                                          ariaLabel={`${t.analyzer.moveToDrive}: ${app.name}`}
+                                          title={t.analyzer.moveToDrive}
+                                          onClick={() => openRelocatorWithPath(app.installLocation!)}
+                                        >
+                                          <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+                                        </IconButton>
+                                      )}
+                                    <IconButton
+                                      ariaLabel={t.apps.openFolder}
+                                      title={t.apps.openFolder}
+                                      onClick={() => void revealInFileManager(app.installLocation!)}
+                                    >
+                                      <FolderOpen className="h-4 w-4" aria-hidden="true" />
+                                    </IconButton>
+                                  </>
                                 )}
 
-                                {!app.canUninstall ? (
+                                {app.isDriveOffline ? (
+                                  <span title={t.apps.offlineDriveHint}>
+                                    <Badge tone="review" shape="pill">
+                                      <Unplug className="h-3 w-3" aria-hidden="true" />
+                                      {t.apps.offlineDriveBadge}
+                                    </Badge>
+                                  </span>
+                                ) : !app.canUninstall ? (
                                   <Badge tone="safe" shape="pill">
                                     {t.apps.selfProtected}
                                   </Badge>

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   ChevronRight,
   Clock,
   File,
@@ -86,6 +87,7 @@ export function StorageAnalyzerPage() {
     setAnalyzerLargeMinBytes,
     runStorageAnalysisAction,
     runCleanCustomItems,
+    openRelocatorWithPath,
     cancelActiveTask,
     dismissReport,
   } = useCleanerStore(
@@ -104,6 +106,7 @@ export function StorageAnalyzerPage() {
       setAnalyzerLargeMinBytes: s.setAnalyzerLargeMinBytes,
       runStorageAnalysisAction: s.runStorageAnalysisAction,
       runCleanCustomItems: s.runCleanCustomItems,
+      openRelocatorWithPath: s.openRelocatorWithPath,
       cancelActiveTask: s.cancelActiveTask,
       dismissReport: s.dismissReport,
     }))
@@ -657,6 +660,15 @@ export function StorageAnalyzerPage() {
 
                         {!child.isVirtualOther && (
                           <div className="flex shrink-0 items-center gap-1">
+                            {child.isDir && (
+                              <IconButton
+                                ariaLabel={`${t.analyzer.moveToDrive}: ${child.name}`}
+                                title={t.analyzer.moveToDrive}
+                                onClick={() => openRelocatorWithPath(child.path)}
+                              >
+                                <ArrowRightLeft className="h-4 w-4" aria-hidden="true" />
+                              </IconButton>
+                            )}
                             <IconButton
                               ariaLabel={`${t.cleaner.reveal}: ${child.name}`}
                               title={t.cleaner.reveal}

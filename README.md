@@ -50,16 +50,20 @@ Every coding project leaves behind hundreds of megabytes of `node_modules`, giga
 - **Local AI Models:** Inspects **HuggingFace Hub** (listed per model so you can remove individual unused weights), **Ollama**, **LM Studio**, and **PyTorch Hub**.
 - **3-Stage Duplicate File Finder (`BLAKE3`):** Ultra-fast *File Size → 8 KB Partial Hash → Streaming Full BLAKE3* pipeline with smart original-keep recommendations and a **mandatory keep-at-least-1-copy guard**.
 
-### 2. Quick App Uninstaller & Deep Leftover Cleaner *(New in `v0.1.1`)*
-- **Cross-Platform App Inventory:** Lists installed software with native OS icons across **Windows** (Registry `HKLM64`/`HKLM32`/`HKCU` + **Microsoft Store** `MSIX`/`UWP`), **macOS** (`/Applications` & `~/Applications` `.app` bundles), and **Linux** (**Flatpak** user/system apps).
-- **Safe Native Uninstall:** Launches each app's official native uninstaller (never recklessly deleting folders; macOS `.app` bundles move safely to Trash; blocks self-uninstalling CleanDesk; hides critical OS/driver runtimes by default).
+### 2. Quick App Uninstaller, Multi-Drive Apps & Leftover Cleaner
+- **Cross-Platform & Multi-Drive App Inventory:** Lists installed software with native OS icons across **Windows** (Registry `HKLM64`/`HKLM32`/`HKCU`, native Registry **Microsoft Store** `MSIX`/`UWP`, plus **secondary & external USB/NVMe portable/game apps** with drive badges and offline-drive detection), **macOS** (`/Applications` & `~/Applications` `.app` bundles), and **Linux** (**Flatpak** user/system apps).
+- **Safe Native Uninstall:** Launches each app's official native uninstaller (or bundled uninstaller / OS Trash for portable apps; macOS `.app` bundles move safely to Trash; blocks self-uninstalling CleanDesk; hides critical OS/driver runtimes by default).
 - **Deep Footprint & Orphaned Leftovers:** Measures actual on-disk install sizes plus associated user data/cache folders (`AppData`, `ProgramData`, `~/Library`, `~/.config`, `~/.cache`, `~/.local/share`, `~/.var/app`), detects stale orphaned leftover folders from previously removed software, and automatically scans for remaining leftovers right after an uninstall finishes.
 
 <p align="center">
   <img src="docs/images/quickApp.png" width="880" alt="CleanDesk Quick App Uninstaller and Deep Leftover Cleaner">
 </p>
 
-### 3. Storage Analysis & Drive Health
+### 3. Storage Relocator — Move Heavy Folders & Apps Across Drives *(New in `v0.1.2`)*
+- **Relocate Without Breaking Apps:** Safely move heavy folders (**ZaloPC**, **Zalo Received Files**, **Telegram Desktop**, **Ollama Models**, **HuggingFace Cache**, **LM Studio Models**, **Downloads**, **Videos**), movable installed apps, or any custom folder from a full system drive to another drive via **NTFS Junction / Unix Symlink** or **Plain Move**.
+- **Safe Atomic Workflow & 1-Click Restore:** Verifies running processes and destination free space (50 MB safety buffer), copies and verifies byte/file integrity before swapping, auto-rolls back on error, blocks protected OS/sensitive/runtime folders, and tracks all moves in `relocations.json` for **1-click Restore** (also accessible directly from *Storage Analyzer*).
+
+### 4. Storage Analysis & Drive Health
 - **Storage Analyzer:** Interactive **Squarified Treemap** with click-to-drill-down navigation, Top 10 file-extension breakdown, **Large Files** explorer (including an **All / No Size Limit** mode), and **Stale Files (≥ 90 days)** detection.
 - **Native Disk Health & S.M.A.R.T. (Zero Third-Party Tools):** Reads **Model, Serial Number, Temperature, SSD Wear %, Power-On Hours, and Media Errors** directly through native OS APIs and IOCTLs (no `smartctl` required):
   - **Internal NVMe & SATA drives** via Win32 `DeviceIoControl`, macOS IOKit/`diskutil`, and Linux `sysfs`/NVMe `ioctl`.
@@ -84,8 +88,9 @@ CleanDesk offers both **Basic** (clean everyday workflow) and **Advanced** (full
 | | **Dev & AI Cleaner** | Package caches, project build artifacts (with stale `≥ N days` filter), and local AI models *(Advanced)* |
 | | **Duplicate Finder** | Multi-folder 3-stage `BLAKE3` deduplication with safe original protection |
 | | **Quick App Uninstaller** | Native app removal, Deep Footprint measurement, related AppData inspection, and orphaned leftover cleanup |
-| **Storage & Diagnostics** | **Storage Analyzer** | Interactive Treemap drill-down, extension breakdown, Large & Stale file views |
-| | **Disk Health & S.M.A.R.T.** | Internal & external USB S.M.A.R.T. sensors, 1-click Admin relaunch, Verify / Repair / SSD TRIM *(Advanced)* |
+| **Storage & Diagnostics** | **Storage Analyzer** | Interactive Treemap drill-down, extension breakdown, Large & Stale file views, and 1-click jump to Relocator |
+| | **Storage Relocator** | Move heavy app/AI/media folders or installed apps to another drive via Junction/Symlink with 1-click Restore |
+| | **Disk Health & S.M.A.R.T.** | Native read-only S.M.A.R.T. sensors, 1-click Admin relaunch, Verify / Repair / SSD TRIM *(Advanced)* |
 | **System** | **Roadmap & Settings** | Project roots, protected Whitelist, Dark/Light/System themes, English/Vietnamese UI, Policies & Licenses |
 
 ---
@@ -109,7 +114,7 @@ Built with **Tauri v2** (using the OS native WebView instead of bundling Chromiu
 - **Tiny installers:** Windows NSIS setup is **~2.2 MB** (`.msi` **~2.9 MB**), macOS `.dmg` is **~2.6–2.8 MB**, and Linux `.deb`/`.rpm` are **~3.4 MB**, compiled with Rust release `LTO + opt-level="s" + strip`.
 - **Low-memory runtime on Windows:** Enables official WebView2 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`, suspends rendering (`TrySuspend`) when minimized and idle, and trims unused OS working-set pages on startup, focus loss, and background task completion.
 
-| Package (`v0.1.1`) | Supported OS | Formats | Size |
+| Package (`v0.1.2`) | Supported OS | Formats | Size |
 | :--- | :--- | :--- | :---: |
 | **Windows** | Windows 10, 11 (x64) | `.exe` (NSIS EN/VI) · `.msi` | **~2.2 MB** (`.exe`) · **~2.9 MB** (`.msi`) |
 | **macOS** | macOS 11+ (Apple Silicon & Intel) | `.dmg` (`aarch64` / `x86_64`) | **~2.6 MB** (ARM64) · **~2.8 MB** (Intel) |

@@ -8,13 +8,17 @@ import {
 } from "@/lib/theme";
 import {
   cancelOperation,
+  executeRelocation,
   getAuditLogs,
   getConfig,
   getDiskHealth,
   getDisks,
   getInstalledApps,
   getPlatformInfo,
+  removeRelocationRecord,
+  restoreRelocation,
   scanAppLeftovers,
+  scanRelocationCandidates,
   startClean,
   startDeepAppScan,
   startDuplicateScan,
@@ -35,6 +39,9 @@ import type {
   InstalledAppsSummary,
   PlatformInfo,
   ProgressEvent,
+  RelocationRequest,
+  RelocationResult,
+  RelocationScanSummary,
   ScanItem,
   ScanScope,
   ScanSummary,
@@ -51,6 +58,7 @@ export type NavTab =
   | "duplicates"
   | "apps"
   | "analyzer"
+  | "relocator"
   | "health"
   | "roadmap"
   | "settings";
@@ -58,7 +66,7 @@ export type NavTab =
 const SMART_CATEGORY_SET = new Set(["system_temp", "app_cache", "chat_media"]);
 const UI_MODE_STORAGE_KEY = "cleandesk-ui-mode";
 
-const ADVANCED_ONLY_TABS: NavTab[] = ["full_scan", "dev_ai", "health", "roadmap"];
+const ADVANCED_ONLY_TABS: NavTab[] = ["full_scan", "dev_ai", "relocator", "health", "roadmap"];
 
 function getInitialUiMode(): UiMode {
   try {
@@ -94,6 +102,11 @@ interface CleanerState {
   uninstallingAppId: string | null;
   lastUninstallResult: UninstallAppResult | null;
   postUninstallLeftovers: { appName: string; items: AppLeftoverItem[] } | null;
+  relocationSummary: RelocationScanSummary | null;
+  isLoadingRelocations: boolean;
+  isRelocating: boolean;
+  lastRelocationResult: RelocationResult | null;
+  pendingRelocationPath: string | null;
   isScanning: boolean;
   isCleaning: boolean;
   progress: ProgressEvent | null;
@@ -131,6 +144,13 @@ interface CleanerState {
   dismissUninstallResult: () => void;
   dismissPostUninstallLeftovers: () => void;
   removeCleanedAppPaths: (cleanedPaths: Set<string>) => void;
+  loadRelocationCandidates: () => Promise<void>;
+  runRelocationAction: (request: RelocationRequest) => Promise<RelocationResult | null>;
+  runRestoreRelocationAction: (recordId: string) => Promise<RelocationResult | null>;
+  removeRelocationRecordAction: (recordId: string) => Promise<void>;
+  openRelocatorWithPath: (path: string) => void;
+  clearPendingRelocationPath: () => void;
+  dismissRelocationResult: () => void;
   cancelActiveTask: () => Promise<void>;
   toggleSelect: (id: string) => void;
   selectSafeOnly: (items: ScanItem[]) => void;
@@ -176,6 +196,11 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
   uninstallingAppId: null,
   lastUninstallResult: null,
   postUninstallLeftovers: null,
+  relocationSummary: null,
+  isLoadingRelocations: false,
+  isRelocating: false,
+  lastRelocationResult: null,
+  pendingRelocationPath: null,
   isScanning: false,
   isCleaning: false,
   progress: null,
@@ -838,4 +863,68 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
 
   clearSelection: () => set({ selectedIds: new Set() }),
   dismissReport: () => set({ lastReport: null }),
+
+  loadRelocationCandidates: async () => {
+    set({ isLoadingRelocations: true, error: null });
+    try {
+      const summary = await scanRelocationCandidates();
+      set({ relocationSummary: summary, isLoadingRelocations: false });
+    } catch (e) {
+      set({ isLoadingRelocations: false, error: String(e) });
+    }
+  },
+
+  runRelocationAction: async (request) => {
+    set({ isRelocating: true, error: null, progress: null, lastRelocationResult: null });
+    try {
+      const result = await executeRelocation(request, (event) => set({ progress: event }));
+      set({ isRelocating: false, progress: null, lastRelocationResult: result });
+      await Promise.all([get().loadRelocationCandidates(), get().refreshSystem()]);
+      return result;
+    } catch (e) {
+      set({ isRelocating: false, progress: null, error: String(e) });
+      return null;
+    }
+  },
+
+  runRestoreRelocationAction: async (recordId) => {
+    set({ isRelocating: true, error: null, progress: null, lastRelocationResult: null });
+    try {
+      const result = await restoreRelocation(recordId, (event) => set({ progress: event }));
+      set({ isRelocating: false, progress: null, lastRelocationResult: result });
+      await Promise.all([get().loadRelocationCandidates(), get().refreshSystem()]);
+      return result;
+    } catch (e) {
+      set({ isRelocating: false, progress: null, error: String(e) });
+      return null;
+    }
+  },
+
+  removeRelocationRecordAction: async (recordId) => {
+    try {
+      const updated = await removeRelocationRecord(recordId);
+      const prev = get().relocationSummary;
+      if (prev) {
+        set({ relocationSummary: { ...prev, records: updated } });
+      }
+    } catch (e) {
+      set({ error: String(e) });
+    }
+  },
+
+  openRelocatorWithPath: (path) => {
+    try {
+      localStorage.setItem(UI_MODE_STORAGE_KEY, "advanced");
+    } catch {
+      // Ignore storage errors
+    }
+    set({
+      uiMode: "advanced",
+      activeTab: "relocator",
+      pendingRelocationPath: path,
+    });
+  },
+
+  clearPendingRelocationPath: () => set({ pendingRelocationPath: null }),
+  dismissRelocationResult: () => set({ lastRelocationResult: null }),
 }));

@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "cleandesk"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "cleaner-core",
  "serde",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "cleaner-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "blake3",
