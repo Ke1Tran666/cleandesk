@@ -420,7 +420,7 @@ export function Sidebar() {
             <span className="truncate">
               {platform ? `${platform.os} (${platform.arch})` : "desktop"}
             </span>
-            <span className="shrink-0">v{platform?.appVersion ?? "0.1.2"}</span>
+            <span className="shrink-0">v{platform?.appVersion ?? "0.1.3"}</span>
           </div>
         )}
       </div>

@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="README.md">English</a> · <b>Tiếng Việt</b> · <a href="CHANGELOG.md">Changelog</a>
+  <a href="README.md">English</a> · <b>Tiếng Việt</b> · <a href="CHANGELOG.vi.md">Nhật ký phiên bản</a>
 </p>
 
 <p align="center">
@@ -114,7 +114,7 @@ CleanDesk dùng **Tauri v2** (tận dụng WebView có sẵn của hệ điều 
 - **Bộ cài cực gọn:** Bản cài Windows NSIS chỉ **~2.2 MB** (`.msi` **~2.9 MB**), macOS `.dmg` **~2.6–2.8 MB**, Linux `.deb`/`.rpm` **~3.4 MB** nhờ tối ưu Rust release `LTO + opt-level="s" + strip`.
 - **Tiết kiệm RAM trên Windows:** Bật chế độ `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW` của WebView2, tự tạm ngưng render (`TrySuspend`) khi thu nhỏ cửa sổ và giải phóng working-set RAM nhàn rỗi sau khi khởi động, ẩn cửa sổ hoặc hoàn tất tác vụ nền.
 
-| Gói phát hành (`v0.1.2`) | Hệ điều hành | Định dạng | Dung lượng tham khảo |
+| Gói phát hành (`v0.1.3`) | Hệ điều hành | Định dạng | Dung lượng tham khảo |
 | :--- | :--- | :--- | :---: |
 | **Windows Installer** | Windows 10, 11 (x64) | `.exe` (NSIS Việt/Anh) · `.msi` | **~2.2 MB** (`.exe`) · **~2.9 MB** (`.msi`) |
 | **macOS Bundle** | macOS 11+ (Apple Silicon & Intel) | `.dmg` (`aarch64` / `x86_64`) | **~2.6 MB** (ARM64) · **~2.8 MB** (Intel) |
@@ -187,7 +187,7 @@ CleanDesk hoàn toàn miễn phí, mã nguồn mở (`GPL-3.0`) và không quả
 
 ## Tài liệu liên quan & Giấy phép
 
-- **Lịch sử phiên bản (Changelog):** [CHANGELOG.md](CHANGELOG.md)
+- **Lịch sử phiên bản (Changelog):** [CHANGELOG.vi.md](CHANGELOG.vi.md) · [CHANGELOG.md](CHANGELOG.md)
 - **Lộ trình phát triển (`v0.2.0` & `v0.3.0`):** [ROADMAP.md](ROADMAP.md)
 - **Chính sách bảo mật & an toàn dữ liệu:** [SECURITY.md](SECURITY.md)
 - **Thư viện nguồn mở sử dụng:** [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)

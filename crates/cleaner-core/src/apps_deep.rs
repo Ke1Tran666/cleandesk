@@ -41,6 +41,7 @@ where
         current_rule: "catalog".to_string(),
         current_path: String::new(),
         scanned_items: base_records.len(),
+        total_items: None,
         found_bytes: 0,
         percent: 8,
     });
@@ -178,6 +179,7 @@ where
                 current_rule: rec.public.name.clone(),
                 current_path: rec.public.install_location.clone().unwrap_or_default(),
                 scanned_items: processed_apps,
+                total_items: None,
                 found_bytes: running_bytes,
                 percent: pct,
             });
@@ -267,6 +269,7 @@ where
             current_rule: entry.dir_name.clone(),
             current_path: entry.path.to_string_lossy().to_string(),
             scanned_items: orphaned_leftovers.len(),
+            total_items: None,
             found_bytes: running_bytes,
             percent: pct,
         });
@@ -326,6 +329,7 @@ where
         current_rule: String::new(),
         current_path: String::new(),
         scanned_items: total_apps,
+        total_items: None,
         found_bytes: total_known_size_bytes,
         percent: 100,
     });

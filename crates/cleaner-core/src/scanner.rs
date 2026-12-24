@@ -178,6 +178,7 @@ where
                 current_rule: candidate.name.clone(),
                 current_path: candidate.path.to_string_lossy().to_string(),
                 scanned_items: items.len(),
+                total_items: None,
                 found_bytes: total_size.load(Ordering::Relaxed),
                 percent,
             });
@@ -232,6 +233,7 @@ where
                 current_rule: items.last().map(|i| i.name.clone()).unwrap_or_default(),
                 current_path: items.last().map(|i| i.path.clone()).unwrap_or_default(),
                 scanned_items: items.len(),
+                total_items: None,
                 found_bytes: current_total,
                 percent,
             });
@@ -248,6 +250,7 @@ where
         current_rule: String::new(),
         current_path: String::new(),
         scanned_items: items.len(),
+        total_items: None,
         found_bytes: final_total,
         percent: 100,
     });

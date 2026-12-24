@@ -63,6 +63,8 @@ pub struct ProgressEvent {
     pub current_rule: String,
     pub current_path: String,
     pub scanned_items: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_items: Option<usize>,
     pub found_bytes: u64,
     pub percent: u8,
 }
@@ -72,6 +74,8 @@ pub struct ProgressEvent {
 pub struct CleanTargetRequest {
     pub path: String,
     pub size_bytes: u64,
+    #[serde(default)]
+    pub file_count: u64,
     pub rule_id: String,
     pub name: String,
     #[serde(default)]

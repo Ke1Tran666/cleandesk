@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Sidebar } from "@/components/Sidebar";
+import { UpdateBanner } from "@/components/UpdateBanner";
 import { Banner } from "@/components/ui/Banner";
 import { applySurfaceStyleToDocument, applyThemeToDocument } from "@/lib/theme";
 import { DashboardPage } from "@/pages/DashboardPage";
@@ -70,6 +71,7 @@ export default function App() {
             uiMode === "basic" ? "max-w-[980px]" : "max-w-[1220px]"
           }`}
         >
+          <UpdateBanner />
           {error && (
             <Banner
               tone="danger"

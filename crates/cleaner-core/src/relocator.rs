@@ -959,6 +959,7 @@ where
                     current_rule: rule_label.to_string(),
                     current_path: entry_path.to_string_lossy().to_string(),
                     scanned_items: copied_files as usize,
+                    total_items: None,
                     found_bytes: copied_bytes,
                     percent: pct,
                 });
@@ -1020,6 +1021,7 @@ where
         current_rule: req.name.clone(),
         current_path: source.to_string_lossy().to_string(),
         scanned_items: 0,
+        total_items: None,
         found_bytes: 0,
         percent: 5,
     });
@@ -1065,6 +1067,7 @@ where
         current_rule: req.name.clone(),
         current_path: dest.to_string_lossy().to_string(),
         scanned_items: copied_files as usize,
+        total_items: None,
         found_bytes: copied_bytes,
         percent: 92,
     });
@@ -1083,6 +1086,7 @@ where
         current_rule: req.name.clone(),
         current_path: source.to_string_lossy().to_string(),
         scanned_items: verify_files as usize,
+        total_items: None,
         found_bytes: verify_bytes,
         percent: 96,
     });
@@ -1131,6 +1135,7 @@ where
         current_rule: req.name.clone(),
         current_path: dest.to_string_lossy().to_string(),
         scanned_items: verify_files as usize,
+        total_items: None,
         found_bytes: verify_bytes,
         percent: 100,
     });
@@ -1243,6 +1248,7 @@ where
         current_rule: record.name.clone(),
         current_path: dest.to_string_lossy().to_string(),
         scanned_items: 0,
+        total_items: None,
         found_bytes: 0,
         percent: 5,
     });
@@ -1283,6 +1289,7 @@ where
         current_rule: record.name.clone(),
         current_path: staging.to_string_lossy().to_string(),
         scanned_items: copied_files as usize,
+        total_items: None,
         found_bytes: copied_bytes,
         percent: 92,
     });
@@ -1322,6 +1329,7 @@ where
         current_rule: record.name.clone(),
         current_path: source.to_string_lossy().to_string(),
         scanned_items: verify_files as usize,
+        total_items: None,
         found_bytes: verify_bytes,
         percent: 100,
     });

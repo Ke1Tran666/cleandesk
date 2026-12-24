@@ -133,6 +133,7 @@ where
         current_rule: "Stage 1/3: Grouping files by size".to_string(),
         current_path: String::new(),
         scanned_items: 0,
+        total_items: None,
         found_bytes: 0,
         percent: 5,
     });
@@ -203,6 +204,7 @@ where
                                     current_rule: "Stage 1/3: Grouping files by size".to_string(),
                                     current_path: root_str.clone(),
                                     scanned_items: total_files_scanned as usize,
+                                    total_items: None,
                                     found_bytes: 0,
                                     percent: 25,
                                 });
@@ -260,6 +262,7 @@ where
         current_rule: "Stage 2/3: Fast 8KB partial hashing (BLAKE3)".to_string(),
         current_path: String::new(),
         scanned_items: total_files_scanned as usize,
+        total_items: None,
         found_bytes: 0,
         percent: 35,
     });
@@ -284,6 +287,7 @@ where
                         current_rule: "Stage 2/3: Fast 8KB partial hashing (BLAKE3)".to_string(),
                         current_path: String::new(),
                         scanned_items: total_files_scanned as usize,
+                        total_items: None,
                         found_bytes: 0,
                         percent: pct,
                     });
@@ -333,6 +337,7 @@ where
         current_rule: "Stage 3/3: Full-file verification (BLAKE3)".to_string(),
         current_path: String::new(),
         scanned_items: total_files_scanned as usize,
+        total_items: None,
         found_bytes: 0,
         percent: 65,
     });
@@ -358,6 +363,7 @@ where
                         current_rule: "Stage 3/3: Full-file verification (BLAKE3)".to_string(),
                         current_path: String::new(),
                         scanned_items: total_files_scanned as usize,
+                        total_items: None,
                         found_bytes: 0,
                         percent: pct,
                     });
@@ -460,6 +466,7 @@ where
         current_rule: String::new(),
         current_path: String::new(),
         scanned_items: total_files_scanned as usize,
+        total_items: None,
         found_bytes: total_wasted_bytes,
         percent: 100,
     });

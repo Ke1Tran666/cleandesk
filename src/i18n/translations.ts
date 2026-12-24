@@ -101,8 +101,11 @@ export const translations = {
       scanNow: "Bắt đầu quét",
       rescan: "Quét lại",
       cancel: "Dừng quét",
+      cancelClean: "Dừng dọn",
       scanning: "Đang quét...",
       cleaning: "Đang dọn dẹp...",
+      cleanedFiles: "Đã dọn",
+      remainingFiles: "Còn lại",
       found: "Tìm thấy",
       selected: "Đang chọn",
       files: "tệp",
@@ -169,6 +172,20 @@ export const translations = {
       checkUpdate: "Kiểm tra bản mới",
       checkingUpdate: "Đang kiểm tra...",
       upToDate: "Bạn đang dùng phiên bản mới nhất.",
+      updateChannelLabel: "Kênh phát hành",
+      autoCheckUpdates: "Tự động kiểm tra cập nhật khi mở ứng dụng",
+      autoCheckUpdatesDesc: "Tự động quét GitHub Releases & Microsoft Store ở chế độ nền và đề xuất khi có bản mới.",
+      updateAvailableTitle: "Đã có bản cập nhật mới",
+      currentVersionLabel: "Phiên bản",
+      installNow: "Cập nhật & Cài đặt ngay",
+      downloadingUpdate: "Đang tải bản cập nhật...",
+      downloadUpdate: "Tải bản cài đặt mới",
+      openMicrosoftStore: "Cập nhật trên Microsoft Store",
+      openGithubReleases: "Xem trên GitHub",
+      viewReleaseNotes: "Chi tiết",
+      updateInstalledBanner: "Đã tải xong bản cập nhật!",
+      updateRestartHint: "Vui lòng đóng và mở lại CleanDesk để hoàn tất áp dụng phiên bản mới.",
+      updateCheckFailed: "Không thể kiểm tra bản cập nhật",
       trustNote: "CleanDesk hoạt động 100% cục bộ, mã nguồn mở GPL-3.0, không thu thập telemetry.",
       emptyList: "Chưa có thư mục nào.",
       policiesTitle: "Chính sách & Pháp lý",
@@ -369,10 +386,17 @@ export const translations = {
     },
     roadmap: {
       title: "Lộ trình phát triển CleanDesk",
-      subtitle: "Các tính năng dự kiến cho bản v0.2.0 sắp tới và tầm nhìn mở rộng v0.3.0 (đồng bộ với tệp ROADMAP.md).",
+      subtitle: "Các tính năng dự kiến cho bản v0.2.0 sắp tới và tầm nhìn mở rộng v0.3.0.",
       sectionV02: "Sắp ra mắt trong v0.2.0",
       sectionV03: "Tầm nhìn v0.3.0",
-      sectionShipped: "Đã phát hành (v0.1.0 – v0.1.2)",
+      sectionShipped: "Lịch sử các phiên bản đã phát hành",
+      releaseLatestBadge: "Mới nhất",
+      showAllReleases: "Xem thêm",
+      collapseReleases: "Thu gọn",
+      olderReleasesSuffix: "phiên bản cũ hơn",
+      kindFeat: "Tính năng",
+      kindImproved: "Cải tiến",
+      kindFix: "Sửa lỗi",
       v02DockerTitle: "Docker, WSL2 & Trình giả lập Cleaner",
       v02DockerDesc: "Dọn Docker build cache/images thừa, phát hiện & thu gọn đĩa ảo WSL2 (ext4.vhdx), Android AVD, Adobe & Steam shader cache.",
       v02RepairTitle: "Tiến độ chkdsk Real-time & S.M.A.R.T. Self-Test",
@@ -387,15 +411,107 @@ export const translations = {
       v03RulesDesc: "Cho phép người dùng và cộng đồng tự định nghĩa thêm quy tắc dọn rác cho phần mềm đặc thù mà không cần sửa code.",
       v03DistTitle: "Ký số & Kho gói chính thức",
       v03DistDesc: "Ký số Windows miễn phí qua SignPath.io (GPL-3.0) và phát hành chính thức lên Winget, Homebrew Cask, Flathub & AUR.",
-      shippedItems: [
-        "Di chuyển dữ liệu & Ứng dụng sang ổ đĩa khác (v0.1.2)",
-        "Gỡ ứng dụng nhanh, Ổ rời/Portable & Dọn tàn dư (v0.1.1–v0.1.2)",
-        "Quét toàn bộ, Dọn rác thông minh & Dev/AI",
-        "Quét file trùng lặp 3 tầng (BLAKE3)",
-        "Phân tích dung lượng Treemap & File không giới hạn",
-        "Sức khỏe ổ cứng & S.M.A.R.T. gốc (read-only an toàn)",
-        "Kiểm tra, Sửa lỗi phân vùng & Tối ưu SSD (TRIM)",
-        "Chính sách, GNU GPL v3.0 & Bộ cài đa nền tảng",
+      shippedReleases: [
+        {
+          version: "v0.1.3",
+          date: "2026-12-24",
+          isLatest: true,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Trình kiểm tra cập nhật & Banner thông báo phiên bản mới ngay trong ứng dụng (tự chọn đúng bộ cài theo HĐH/CPU từ GitHub Releases, hỗ trợ nhận diện bản Microsoft Store MSIX)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Tăng tốc dọn dẹp 10–40× với xóa Thùng rác theo lô (trash::delete_all), xóa vĩnh viễn đa luồng bằng Rayon pool giới hạn & hiển thị tiến độ chi tiết từng tệp (scanned/total)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Bổ sung lịch sử phiên bản trực quan trong trang Lộ trình & tệp CHANGELOG.vi.md song ngữ Việt/Anh",
+            },
+          ],
+        },
+        {
+          version: "v0.1.2",
+          date: "2026-12-21",
+          isLatest: false,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Di chuyển dữ liệu & Ứng dụng sang ổ đĩa khác (Storage Relocator: ZaloPC, Telegram, Ollama, HuggingFace, LM Studio, NTFS Junction/Symlink & khôi phục 1-click)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Quét ứng dụng trên nhiều ổ đĩa & ổ cứng rời/Portable (USB/NVMe SSD), gắn nhãn ổ đĩa và gỡ cài đặt an toàn",
+            },
+            {
+              kind: "improved" as const,
+              text: "Gia cố tương thích Windows Security / AV: chuyển S.M.A.R.T. sang chế độ chỉ đọc (read-only), dùng WebView2 memory API gốc và đọc Microsoft Store qua Win32 Registry",
+            },
+            {
+              kind: "fix" as const,
+              text: "Sửa lỗi treo (deadlock) Rayon thread pool khi đo thư mục trong Storage Relocator và dọn cảnh báo Clippy trên macOS/Linux",
+            },
+          ],
+        },
+        {
+          version: "v0.1.1",
+          date: "2026-12-19",
+          isLatest: false,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Gỡ ứng dụng nhanh (Windows Registry + Microsoft Store MSIX, macOS .app, Linux Flatpak), Quét sâu dung lượng thực & Dọn tàn dư sau khi gỡ",
+            },
+            {
+              kind: "feat" as const,
+              text: "Chất liệu cửa sổ trong suốt gốc (Default, Glass, Crystal, Frosted — Windows Acrylic/Mica & macOS Vibrancy)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Bộ nhận diện thương hiệu mới (BrandLogo, icon đa nền tảng) & hộp thoại Ủng hộ phát triển (Techcombank / MoMo VietQR)",
+            },
+            {
+              kind: "improved" as const,
+              text: "Ghi nhận lịch sử gỡ ứng dụng vào nhật ký kiểm toán cục bộ (audit-history.jsonl)",
+            },
+            {
+              kind: "fix" as const,
+              text: "Sửa cảnh báo biên dịch/Clippy đa nền tảng trên Linux và tương thích Rust 1.100 (as_chunks trong apps.rs)",
+            },
+          ],
+        },
+        {
+          version: "v0.1.0",
+          date: "2026-12-12",
+          isLatest: false,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Lõi an toàn Safety-by-Design: mặc định chuyển Thùng rác, 3 mức rủi ro, xem trước Dry-run, Whitelist 2 chiều & chặn thư mục hệ thống",
+            },
+            {
+              kind: "feat" as const,
+              text: "Quét toàn bộ, Dọn rác thông minh (Temp, Logs, App Cache, Zalo) & Dọn rác Dev/AI (node_modules, target, package caches, Ollama/HF/LM Studio)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Quét file trùng lặp 3 tầng (BLAKE3) bảo vệ giữ lại ít nhất 1 bản gốc",
+            },
+            {
+              kind: "feat" as const,
+              text: "Phân tích dung lượng Treemap tương tác, Top 10 đuôi file, Tệp lớn không giới hạn & Tệp cũ ≥ 90 ngày",
+            },
+            {
+              kind: "feat" as const,
+              text: "Sức khỏe ổ cứng & S.M.A.R.T. gốc (không cần binary ngoài, hỗ trợ cầu USB-NVMe/SATA), Kiểm tra/Sửa lỗi phân vùng & Tối ưu SSD (TRIM)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Giao diện Calm Design System (Sáng/Tối, Cơ bản/Nâng cao, Việt/Anh), tối ưu RAM thấp WebView2, Chính sách GPL v3.0 & Bộ cài đa nền tảng",
+            },
+          ],
+        },
       ],
     },
     apps: {
@@ -619,8 +735,11 @@ export const translations = {
       scanNow: "Start Scan",
       rescan: "Rescan",
       cancel: "Cancel",
+      cancelClean: "Stop Cleanup",
       scanning: "Scanning...",
       cleaning: "Cleaning...",
+      cleanedFiles: "Cleaned",
+      remainingFiles: "Remaining",
       found: "Found",
       selected: "Selected",
       files: "files",
@@ -687,6 +806,20 @@ export const translations = {
       checkUpdate: "Check for Updates",
       checkingUpdate: "Checking...",
       upToDate: "You are running the latest version.",
+      updateChannelLabel: "Distribution channel",
+      autoCheckUpdates: "Automatically check for updates on startup",
+      autoCheckUpdatesDesc: "Quietly checks GitHub Releases & Microsoft Store in the background and suggests updating when a new version is available.",
+      updateAvailableTitle: "New version available",
+      currentVersionLabel: "Version",
+      installNow: "Download & Install Now",
+      downloadingUpdate: "Downloading update...",
+      downloadUpdate: "Download Installer",
+      openMicrosoftStore: "Update via Microsoft Store",
+      openGithubReleases: "View on GitHub",
+      viewReleaseNotes: "Details",
+      updateInstalledBanner: "Update downloaded and ready!",
+      updateRestartHint: "Please close and reopen CleanDesk to finish applying the new version.",
+      updateCheckFailed: "Could not check for updates",
       trustNote: "CleanDesk is 100% local-first, GPL-3.0 open source, with zero telemetry.",
       emptyList: "No folders added yet.",
       policiesTitle: "Policies & Legal",
@@ -887,10 +1020,17 @@ export const translations = {
     },
     roadmap: {
       title: "CleanDesk Feature Roadmap",
-      subtitle: "Upcoming v0.2.0 milestones and v0.3.0 ecosystem plans (synced with local ROADMAP.md).",
+      subtitle: "Upcoming v0.2.0 milestones and v0.3.0 ecosystem plans.",
       sectionV02: "Planned for v0.2.0",
       sectionV03: "Vision for v0.3.0",
-      sectionShipped: "Already Live (v0.1.0 – v0.1.2)",
+      sectionShipped: "Shipped Release History",
+      releaseLatestBadge: "Latest",
+      showAllReleases: "Show more",
+      collapseReleases: "Show less",
+      olderReleasesSuffix: "older releases",
+      kindFeat: "Feature",
+      kindImproved: "Improved",
+      kindFix: "Fix",
       v02DockerTitle: "Docker, WSL2 & Emulator Cleaner",
       v02DockerDesc: "Prune unused Docker images/build cache, compact bloated WSL2 virtual disks (ext4.vhdx), Android AVD, Adobe & Steam shader caches.",
       v02RepairTitle: "Real-Time chkdsk Progress & S.M.A.R.T. Self-Test",
@@ -905,15 +1045,107 @@ export const translations = {
       v03RulesDesc: "Let power users and the community author and share custom cleanup rules without recompiling Rust.",
       v03DistTitle: "Code Signing & Package Managers",
       v03DistDesc: "Free OSS Windows signing via SignPath.io (GPL-3.0) and official distribution via Winget, Homebrew Cask, Flathub & AUR.",
-      shippedItems: [
-        "Storage Relocator — Move Heavy Folders & Apps via Junction/Symlink (v0.1.2)",
-        "Quick App Uninstaller, External/Portable Drives & Leftovers (v0.1.1–v0.1.2)",
-        "Full Scan, Smart Cleaner & Dev/AI Cleaner",
-        "3-Stage Duplicate Finder (BLAKE3)",
-        "Treemap Storage Analyzer & Unlimited Files Mode",
-        "Native Read-Only S.M.A.R.T. Disk Health Monitor",
-        "Volume Verify, Bad-Sector Repair & SSD TRIM",
-        "Policies, GNU GPL v3.0 & Cross-Platform Installers",
+      shippedReleases: [
+        {
+          version: "v0.1.3",
+          date: "2026-12-24",
+          isLatest: true,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "In-app Update Checker & UpdateBanner: queries GitHub Releases, selects the matching OS/architecture installer, detects Microsoft Store MSIX installs, and surfaces release notes in Settings",
+            },
+            {
+              kind: "feat" as const,
+              text: "10–40× faster cleanup with batched OS Trash transactions (trash::delete_all), scoped-Rayon parallel permanent deletion, and live granular file-by-file progress tracking (scanned/total)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Added structured in-app Shipped Release History on Roadmap page and bilingual CHANGELOG.vi.md",
+            },
+          ],
+        },
+        {
+          version: "v0.1.2",
+          date: "2026-12-21",
+          isLatest: false,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Storage Relocator — Move heavy app/data folders (ZaloPC, Telegram, Ollama, HuggingFace, LM Studio) & movable apps to another drive via NTFS Junction/Symlink with 1-click Restore",
+            },
+            {
+              kind: "feat" as const,
+              text: "Multi-drive & external USB/NVMe portable app discovery with volume badges, offline-drive indicators, and safe uninstall",
+            },
+            {
+              kind: "improved" as const,
+              text: "Windows Security / AV hardening: read-only S.M.A.R.T. handles, official WebView2 memory APIs, and native Win32 Registry MSIX discovery",
+            },
+            {
+              kind: "fix" as const,
+              text: "Fixed Rayon thread-pool deadlock during Storage Relocator directory measurement and resolved macOS/Linux Clippy warnings",
+            },
+          ],
+        },
+        {
+          version: "v0.1.1",
+          date: "2026-12-19",
+          isLatest: false,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Quick App Uninstaller (Windows Registry + Microsoft Store MSIX, macOS .app, Linux Flatpak), Deep Footprint Scan & Post-Uninstall Leftover Cleaner",
+            },
+            {
+              kind: "feat" as const,
+              text: "Native translucent window backdrops (Default, Glass, Crystal, Frosted — Windows Acrylic/Mica & macOS Vibrancy)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Refreshed BrandLogo, cross-platform app icons & optional Support/Donate modal (Techcombank / MoMo VietQR)",
+            },
+            {
+              kind: "improved" as const,
+              text: "Recorded completed application uninstalls in the local cleanup audit log (audit-history.jsonl)",
+            },
+            {
+              kind: "fix" as const,
+              text: "Fixed cross-platform Linux Clippy lints and migrated to as_chunks / as_chunks_mut for Rust 1.100 compatibility",
+            },
+          ],
+        },
+        {
+          version: "v0.1.0",
+          date: "2026-12-12",
+          isLatest: false,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Safety-by-Design Rust core: Trash by default, 3-tier risk levels, Dry-run preview, bidirectional Whitelist & protected system path guards",
+            },
+            {
+              kind: "feat" as const,
+              text: "Full Scan, Smart Cleaner (Temp, Logs, App Cache, Zalo) & Dev/AI Cleaner (node_modules, target, package caches, Ollama/HF/LM Studio)",
+            },
+            {
+              kind: "feat" as const,
+              text: "3-Stage Duplicate File Finder (BLAKE3) with mandatory keep-at-least-1-original guard",
+            },
+            {
+              kind: "feat" as const,
+              text: "Interactive Treemap Storage Analyzer, Top 10 extensions, Unlimited Large Files mode & Stale Files (≥ 90 days)",
+            },
+            {
+              kind: "feat" as const,
+              text: "Native S.M.A.R.T. Disk Health Monitor (zero third-party binaries, USB-NVMe/SATA bridge support), Volume Repair & SSD TRIM",
+            },
+            {
+              kind: "feat" as const,
+              text: "Calm Design System (Light/Dark, Basic/Advanced, EN/VI), low-memory WebView2 runtime, GPL v3.0 policies & cross-platform installers",
+            },
+          ],
+        },
       ],
     },
     apps: {

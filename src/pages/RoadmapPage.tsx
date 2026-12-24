@@ -1,7 +1,12 @@
+import { useState } from "react";
 import {
+  ArrowUpRight,
   Bell,
   Box,
+  Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileCode2,
   Globe,
   PackageCheck,
@@ -10,12 +15,19 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/patterns/PageShell";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { translations } from "@/i18n/translations";
 import { useCleanerStore } from "@/stores/useCleanerStore";
 
 export function RoadmapPage() {
   const language = useCleanerStore((s) => s.config.language);
   const t = translations[language];
+  const [showAllReleases, setShowAllReleases] = useState(false);
+
+  const visibleReleases = showAllReleases
+    ? t.roadmap.shippedReleases
+    : t.roadmap.shippedReleases.slice(0, 1);
+  const hiddenReleaseCount = Math.max(0, t.roadmap.shippedReleases.length - 1);
 
   const v02Cards = [
     {
@@ -136,15 +148,94 @@ export function RoadmapPage() {
         </div>
       </section>
 
-      <section className="space-y-3 rounded-xl border border-border-subtle bg-surface-card p-4.5 shadow-card">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
-          {t.roadmap.sectionShipped}
-        </h3>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {t.roadmap.shippedItems.map((item) => (
-            <div key={item} className="flex items-center gap-2.5 text-[13px] text-fg-primary">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-safe-fg" aria-hidden="true" />
-              <span>{item}</span>
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-fg-muted">
+            {t.roadmap.sectionShipped}
+          </h3>
+          {hiddenReleaseCount > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowAllReleases((prev) => !prev)}
+            >
+              {showAllReleases ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.roadmap.collapseReleases}
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.roadmap.showAllReleases} ({hiddenReleaseCount} {t.roadmap.olderReleasesSuffix})
+                </>
+              )}
+            </Button>
+          )}
+        </div>
+
+        <div className="space-y-3.5">
+          {visibleReleases.map((release) => (
+            <div
+              key={release.version}
+              className="rounded-xl border border-border-subtle bg-surface-card p-4.5 shadow-card"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-3">
+                <div className="flex items-center gap-2">
+                  <Badge tone={release.isLatest ? "accent" : "neutral"} mono>
+                    {release.version}
+                  </Badge>
+                  {release.isLatest && (
+                    <Badge tone="safe">{t.roadmap.releaseLatestBadge}</Badge>
+                  )}
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-xs tabular-nums text-fg-muted">
+                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                  {release.date}
+                </span>
+              </div>
+
+              <ul className="mt-3 space-y-2.5">
+                {release.items.map((item) => {
+                  const isFeat = item.kind === "feat";
+                  const isImproved = item.kind === "improved";
+                  const badgeTone = isFeat ? "safe" : isImproved ? "info" : "review";
+                  const badgeLabel = isFeat
+                    ? t.roadmap.kindFeat
+                    : isImproved
+                    ? t.roadmap.kindImproved
+                    : t.roadmap.kindFix;
+                  const Icon = isFeat
+                    ? CheckCircle2
+                    : isImproved
+                    ? ArrowUpRight
+                    : Wrench;
+                  const iconColor = isFeat
+                    ? "text-safe-fg"
+                    : isImproved
+                    ? "text-info-fg"
+                    : "text-risk-review-fg";
+
+                  return (
+                    <li
+                      key={`${release.version}-${item.text}`}
+                      className="flex items-start gap-2.5 text-[13px] leading-relaxed text-fg-primary"
+                    >
+                      <Icon
+                        className={`mt-0.5 h-4 w-4 shrink-0 ${iconColor}`}
+                        aria-hidden="true"
+                      />
+                      <Badge
+                        tone={badgeTone}
+                        className="mt-0.5 shrink-0 px-2 py-0.5 text-[11px]"
+                      >
+                        {badgeLabel}
+                      </Badge>
+                      <span className="min-w-0 flex-1">{item.text}</span>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           ))}
         </div>

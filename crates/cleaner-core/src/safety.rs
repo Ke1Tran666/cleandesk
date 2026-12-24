@@ -2,14 +2,20 @@ use crate::config::audit_log_path;
 use crate::model::{
     AuditEntry, CleanItemOutcome, CleanReport, CleanTargetRequest, DeleteMode, ProgressEvent,
 };
+use crate::scanner::build_scoped_pool;
 use chrono::Utc;
 use directories::BaseDirs;
+use rayon::prelude::*;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use thiserror::Error;
+
+const CLEAN_PROGRESS_THROTTLE_MS: u64 = 75;
+const TRASH_BATCH_SIZE: usize = 64;
 
 #[derive(Debug, Error)]
 pub enum SafetyError {
@@ -178,14 +184,8 @@ pub fn is_protected_path(path: &Path) -> bool {
     }
 
     // Block sensitive final components anywhere on disk
-    if let Some(Component::Normal(last)) = path.components().next_back() {
-        let last_lower = last.to_string_lossy().to_lowercase();
-        if matches!(
-            last_lower.as_str(),
-            ".git" | ".ssh" | ".gnupg" | ".aws" | ".kube" | ".password-store"
-        ) {
-            return true;
-        }
+    if is_sensitive_component(path) {
+        return true;
     }
 
     // Block OS critical directories
@@ -289,8 +289,27 @@ pub fn is_whitelisted(path: &Path, whitelist: &[String]) -> bool {
     NormalizedWhitelist::new(whitelist).blocks_target(path)
 }
 
+fn is_sensitive_component(path: &Path) -> bool {
+    if let Some(Component::Normal(last)) = path.components().next_back() {
+        let last_lower = last.to_string_lossy().to_lowercase();
+        return matches!(
+            last_lower.as_str(),
+            ".git" | ".ssh" | ".gnupg" | ".aws" | ".kube" | ".password-store"
+        );
+    }
+    false
+}
+
 /// Validates that a path is safe to clean before any deletion occurs.
 pub fn validate_target_path(path: &Path, whitelist: &[String]) -> Result<PathBuf, SafetyError> {
+    let wl = NormalizedWhitelist::new(whitelist);
+    validate_target_path_with_whitelist(path, &wl)
+}
+
+fn validate_target_path_with_whitelist(
+    path: &Path,
+    whitelist: &NormalizedWhitelist,
+) -> Result<PathBuf, SafetyError> {
     if fs::symlink_metadata(path).is_err() {
         return Err(SafetyError::NotFound(path.to_string_lossy().to_string()));
     }
@@ -312,7 +331,7 @@ pub fn validate_target_path(path: &Path, whitelist: &[String]) -> Result<PathBuf
         ));
     }
 
-    if is_whitelisted(&canonical, whitelist) {
+    if whitelist.blocks_target(&canonical) {
         return Err(SafetyError::Whitelisted(
             canonical.to_string_lossy().to_string(),
         ));
@@ -321,68 +340,445 @@ pub fn validate_target_path(path: &Path, whitelist: &[String]) -> Result<PathBuf
     Ok(canonical)
 }
 
-/// Permanently deletes a file or directory without ever following nested symlinks or NTFS junctions.
-fn safe_remove_permanent(path: &Path) -> Result<(), String> {
+/// Thread-safe progress tracker for cleanup operations with throttled IPC updates.
+struct CleanProgressTracker<'a, F>
+where
+    F: Fn(ProgressEvent) + Sync,
+{
+    phase: &'static str,
+    total_files: AtomicU64,
+    done_files: AtomicU64,
+    freed_bytes: AtomicU64,
+    last_emit: Mutex<Instant>,
+    on_progress: &'a F,
+}
+
+impl<'a, F> CleanProgressTracker<'a, F>
+where
+    F: Fn(ProgressEvent) + Sync,
+{
+    fn new(phase: &'static str, total_files: u64, on_progress: &'a F) -> Self {
+        Self {
+            phase,
+            total_files: AtomicU64::new(total_files.max(1)),
+            done_files: AtomicU64::new(0),
+            freed_bytes: AtomicU64::new(0),
+            last_emit: Mutex::new(
+                Instant::now() - Duration::from_millis(CLEAN_PROGRESS_THROTTLE_MS),
+            ),
+            on_progress,
+        }
+    }
+
+    fn emit_current(&self, rule: &str, path: &str, force: bool) {
+        let Ok(mut last) = self.last_emit.lock() else {
+            return;
+        };
+        if !force && last.elapsed().as_millis() < CLEAN_PROGRESS_THROTTLE_MS as u128 {
+            return;
+        }
+        *last = Instant::now();
+
+        let done = self.done_files.load(Ordering::Relaxed);
+        let total = self.total_files.load(Ordering::Relaxed).max(done).max(1);
+        let freed = self.freed_bytes.load(Ordering::Relaxed);
+        let percent = ((done.saturating_mul(100)) / total).min(99) as u8;
+
+        (self.on_progress)(ProgressEvent {
+            phase: self.phase.to_string(),
+            current_rule: rule.to_string(),
+            current_path: path.to_string(),
+            scanned_items: done as usize,
+            total_items: Some(total as usize),
+            found_bytes: freed,
+            percent,
+        });
+    }
+
+    fn record(&self, files: u64, bytes: u64, rule: &str, path: &str, force: bool) {
+        let done = if files > 0 {
+            self.done_files.fetch_add(files, Ordering::Relaxed) + files
+        } else {
+            self.done_files.load(Ordering::Relaxed)
+        };
+        if bytes > 0 {
+            self.freed_bytes.fetch_add(bytes, Ordering::Relaxed);
+        }
+        self.total_files.fetch_max(done, Ordering::Relaxed);
+        self.emit_current(rule, path, force);
+    }
+
+    fn emit_done(&self) {
+        let Ok(mut last) = self.last_emit.lock() else {
+            return;
+        };
+        *last = Instant::now();
+
+        let done = self.done_files.load(Ordering::Relaxed);
+        let total = self.total_files.load(Ordering::Relaxed).max(done).max(1);
+        let freed = self.freed_bytes.load(Ordering::Relaxed);
+
+        (self.on_progress)(ProgressEvent {
+            phase: "done".to_string(),
+            current_rule: String::new(),
+            current_path: String::new(),
+            scanned_items: done as usize,
+            total_items: Some(total as usize),
+            found_bytes: freed,
+            percent: 100,
+        });
+    }
+}
+
+/// Moves a batch of paths to OS Trash in a single shell transaction, falling back to
+/// binary splitting only if a locked/in-use entry causes the batch call to fail.
+fn trash_delete_batch(paths: &[PathBuf]) -> (usize, Option<String>) {
+    if paths.is_empty() {
+        return (0, None);
+    }
+    if trash::delete_all(paths).is_ok() {
+        return (paths.len(), None);
+    }
+    if paths.len() == 1 {
+        return match trash::delete(&paths[0]) {
+            Ok(()) => (1, None),
+            Err(e) => (0, Some(e.to_string())),
+        };
+    }
+    let mid = paths.len() / 2;
+    let (ok_l, err_l) = trash_delete_batch(&paths[..mid]);
+    let (ok_r, err_r) = trash_delete_batch(&paths[mid..]);
+    (ok_l + ok_r, err_r.or(err_l))
+}
+
+/// Permanently deletes a file or directory without ever following nested symlinks or NTFS junctions,
+/// reporting per-file progress and respecting cancellation.
+fn safe_remove_permanent_tracked<F>(
+    path: &Path,
+    cancel: &AtomicBool,
+    rule_name: &str,
+    tracker: &CleanProgressTracker<'_, F>,
+    files_done: &AtomicU64,
+    bytes_done: &AtomicU64,
+) -> Result<(), String>
+where
+    F: Fn(ProgressEvent) + Sync,
+{
+    if cancel.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+
     let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-    if meta.is_file() || is_reparse_or_symlink(path) {
+    let is_reparse = is_reparse_or_symlink(path);
+    if is_reparse {
+        // Remove symlink/junction link itself without descending into its target
+        fs::remove_dir(path)
+            .or_else(|_| fs::remove_file(path))
+            .map_err(|e| e.to_string())?;
+        files_done.fetch_add(1, Ordering::Relaxed);
+        tracker.record(1, 0, rule_name, &path.to_string_lossy(), false);
+        return Ok(());
+    }
+
+    if meta.is_file() {
+        let len = meta.len();
         fs::remove_file(path).map_err(|e| e.to_string())?;
+        files_done.fetch_add(1, Ordering::Relaxed);
+        bytes_done.fetch_add(len, Ordering::Relaxed);
+        tracker.record(1, len, rule_name, &path.to_string_lossy(), false);
         return Ok(());
     }
 
     if meta.is_dir() {
         for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
             let entry = entry.map_err(|e| e.to_string())?;
             let child = entry.path();
-            if is_reparse_or_symlink(&child) {
-                // Remove symlink/junction link itself without descending into its target
+            let ft = entry.file_type().map_err(|e| e.to_string())?;
+            if ft.is_symlink() || (ft.is_dir() && is_reparse_or_symlink(&child)) {
                 let _ = fs::remove_dir(&child).or_else(|_| fs::remove_file(&child));
-            } else if child.is_dir() {
-                safe_remove_permanent(&child)?;
+                files_done.fetch_add(1, Ordering::Relaxed);
+                tracker.record(1, 0, rule_name, &child.to_string_lossy(), false);
+            } else if ft.is_dir() {
+                safe_remove_permanent_tracked(
+                    &child,
+                    cancel,
+                    rule_name,
+                    tracker,
+                    files_done,
+                    bytes_done,
+                )?;
             } else {
+                let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 fs::remove_file(&child).map_err(|e| e.to_string())?;
+                files_done.fetch_add(1, Ordering::Relaxed);
+                bytes_done.fetch_add(len, Ordering::Relaxed);
+                tracker.record(1, len, rule_name, &child.to_string_lossy(), false);
             }
         }
-        fs::remove_dir(path).map_err(|e| e.to_string())?;
+        if !cancel.load(Ordering::Relaxed) {
+            fs::remove_dir(path).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
 
+/// Permanently deletes a root target directory using a scoped Rayon pool for its top-level entries
+/// when it contains many children, then removes the root directory itself.
+fn safe_remove_permanent_root<F>(
+    path: &Path,
+    cancel: &AtomicBool,
+    rule_name: &str,
+    tracker: &CleanProgressTracker<'_, F>,
+    pool: &Option<Arc<rayon::ThreadPool>>,
+) -> Result<(u64, u64), String>
+where
+    F: Fn(ProgressEvent) + Sync,
+{
+    let files_done = AtomicU64::new(0);
+    let bytes_done = AtomicU64::new(0);
+
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_dir() || is_reparse_or_symlink(path) {
+        safe_remove_permanent_tracked(
+            path,
+            cancel,
+            rule_name,
+            tracker,
+            &files_done,
+            &bytes_done,
+        )?;
+        return Ok((
+            files_done.load(Ordering::Relaxed),
+            bytes_done.load(Ordering::Relaxed),
+        ));
+    }
+
+    let entries: Vec<PathBuf> = fs::read_dir(path)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+
+    let first_err: Mutex<Option<String>> = Mutex::new(None);
+    let run_child = |child: &PathBuf| {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Err(e) = safe_remove_permanent_tracked(
+            child,
+            cancel,
+            rule_name,
+            tracker,
+            &files_done,
+            &bytes_done,
+        ) {
+            if let Ok(mut slot) = first_err.lock() {
+                if slot.is_none() {
+                    *slot = Some(e);
+                }
+            }
+        }
+    };
+
+    if entries.len() >= 8 {
+        if let Some(p) = pool {
+            p.install(|| entries.par_iter().for_each(run_child));
+        } else {
+            entries.iter().for_each(run_child);
+        }
+    } else {
+        entries.iter().for_each(run_child);
+    }
+
+    if let Some(err) = first_err.into_inner().ok().flatten() {
+        return Err(err);
+    }
+
+    if !cancel.load(Ordering::Relaxed) {
+        fs::remove_dir(path).map_err(|e| e.to_string())?;
+    }
+
+    Ok((
+        files_done.load(Ordering::Relaxed),
+        bytes_done.load(Ordering::Relaxed),
+    ))
+}
+
+struct ChildCandidate {
+    path: PathBuf,
+    is_dir: bool,
+    size_bytes: u64,
+}
+
 /// Cleans child entries inside a container directory (e.g., OS Temp) without deleting the
-/// container directory itself, skipping locked/in-use entries gracefully.
-fn clean_directory_contents(
+/// container directory itself, using batched OS Trash calls or parallel permanent deletion.
+/// Returns `(reported_files, reported_bytes)` already recorded to `tracker`.
+#[allow(clippy::too_many_arguments)]
+fn clean_directory_contents<F>(
     dir: &Path,
     mode: DeleteMode,
-    whitelist: &[String],
+    whitelist: &NormalizedWhitelist,
     cancel: &AtomicBool,
-) -> Result<(), String> {
+    rule_name: &str,
+    est_files: u64,
+    est_bytes: u64,
+    tracker: &CleanProgressTracker<'_, F>,
+    pool: &Option<Arc<rayon::ThreadPool>>,
+) -> Result<(u64, u64), String>
+where
+    F: Fn(ProgressEvent) + Sync,
+{
     let entries = fs::read_dir(dir).map_err(|e| e.to_string())?;
-    let mut removed_any = false;
-    let mut last_err: Option<String> = None;
+    let mut children: Vec<ChildCandidate> = Vec::new();
+    let mut direct_file_count = 0u64;
+    let mut direct_file_bytes = 0u64;
+    let mut dir_count = 0u64;
 
     for entry in entries.flatten() {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         let child = entry.path();
-        if validate_target_path(&child, whitelist).is_err() {
+        if is_reparse_or_symlink(&child) || is_sensitive_component(&child) {
             continue;
         }
-        let res = match mode {
-            DeleteMode::Trash => trash::delete(&child).map_err(|e| e.to_string()),
-            DeleteMode::Permanent => safe_remove_permanent(&child),
-        };
-        match res {
-            Ok(()) => removed_any = true,
-            Err(e) => last_err = Some(e),
+        if !whitelist.is_empty() && whitelist.blocks_target(&child) {
+            continue;
         }
+        let is_dir = entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false);
+        let size_bytes = if is_dir {
+            dir_count += 1;
+            0
+        } else {
+            direct_file_count += 1;
+            let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            direct_file_bytes = direct_file_bytes.saturating_add(len);
+            len
+        };
+        children.push(ChildCandidate {
+            path: child,
+            is_dir,
+            size_bytes,
+        });
     }
 
-    if !removed_any {
-        if let Some(err) = last_err {
-            return Err(format!("Some files are in use: {err}"));
+    if children.is_empty() {
+        return Ok((0, 0));
+    }
+
+    match mode {
+        DeleteMode::Trash => {
+            let rem_files = est_files.saturating_sub(direct_file_count);
+            let rem_bytes = est_bytes.saturating_sub(direct_file_bytes);
+            let files_per_dir = rem_files.checked_div(dir_count).unwrap_or(1).max(1);
+            let bytes_per_dir = rem_bytes.checked_div(dir_count).unwrap_or(0);
+
+            let batch_size = if children.len() <= TRASH_BATCH_SIZE {
+                16
+            } else {
+                TRASH_BATCH_SIZE
+            };
+
+            let mut removed_any = false;
+            let mut last_err: Option<String> = None;
+            let mut reported_files = 0u64;
+            let mut reported_bytes = 0u64;
+
+            for chunk in children.chunks(batch_size) {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let batch_paths: Vec<PathBuf> = chunk.iter().map(|c| c.path.clone()).collect();
+                let last_path_str = batch_paths
+                    .last()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
+
+                let (ok_count, err) = trash_delete_batch(&batch_paths);
+                if ok_count > 0 {
+                    removed_any = true;
+                }
+                if let Some(e) = err {
+                    last_err = Some(e);
+                }
+
+                let mut chunk_files = 0u64;
+                let mut chunk_bytes = 0u64;
+                for c in chunk {
+                    if c.is_dir {
+                        chunk_files = chunk_files.saturating_add(files_per_dir);
+                        chunk_bytes = chunk_bytes.saturating_add(bytes_per_dir);
+                    } else {
+                        chunk_files = chunk_files.saturating_add(1);
+                        chunk_bytes = chunk_bytes.saturating_add(c.size_bytes);
+                    }
+                }
+
+                reported_files = reported_files.saturating_add(chunk_files);
+                reported_bytes = reported_bytes.saturating_add(chunk_bytes);
+                tracker.record(chunk_files, chunk_bytes, rule_name, &last_path_str, true);
+            }
+
+            if !removed_any && !cancel.load(Ordering::Relaxed) {
+                if let Some(err) = last_err {
+                    return Err(format!("Some files are in use: {err}"));
+                }
+            }
+            Ok((reported_files, reported_bytes))
+        }
+        DeleteMode::Permanent => {
+            let removed_any = AtomicBool::new(false);
+            let last_err: Mutex<Option<String>> = Mutex::new(None);
+            let files_done = AtomicU64::new(0);
+            let bytes_done = AtomicU64::new(0);
+
+            let run_child = |c: &ChildCandidate| {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                match safe_remove_permanent_tracked(
+                    &c.path,
+                    cancel,
+                    rule_name,
+                    tracker,
+                    &files_done,
+                    &bytes_done,
+                ) {
+                    Ok(()) => {
+                        removed_any.store(true, Ordering::Relaxed);
+                    }
+                    Err(e) => {
+                        if let Ok(mut slot) = last_err.lock() {
+                            *slot = Some(e);
+                        }
+                    }
+                }
+            };
+
+            if children.len() >= 8 {
+                if let Some(p) = pool {
+                    p.install(|| children.par_iter().for_each(run_child));
+                } else {
+                    children.iter().for_each(run_child);
+                }
+            } else {
+                children.iter().for_each(run_child);
+            }
+
+            if !removed_any.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+                if let Some(err) = last_err.into_inner().ok().flatten() {
+                    return Err(format!("Some files are in use: {err}"));
+                }
+            }
+            Ok((
+                files_done.load(Ordering::Relaxed),
+                bytes_done.load(Ordering::Relaxed),
+            ))
         }
     }
-    Ok(())
 }
 
 pub(crate) fn append_audit_entry(entry: &AuditEntry) {
@@ -420,37 +816,123 @@ pub fn clean_targets<F>(
     on_progress: F,
 ) -> CleanReport
 where
-    F: Fn(ProgressEvent),
+    F: Fn(ProgressEvent) + Sync,
 {
-    let total = targets.len().max(1);
+    let wl = NormalizedWhitelist::new(whitelist);
+    let total_files_est: u64 = targets
+        .iter()
+        .map(|t| t.file_count.max(1))
+        .sum::<u64>()
+        .max(1);
+    let phase = if dry_run { "dry_run" } else { "cleaning" };
+    let tracker = CleanProgressTracker::new(phase, total_files_est, &on_progress);
+
+    let pool = if !dry_run && mode == DeleteMode::Permanent {
+        build_scoped_pool()
+    } else {
+        None
+    };
+
     let mut outcomes = Vec::with_capacity(targets.len());
     let mut total_freed_bytes = 0u64;
     let mut succeeded = 0usize;
     let mut failed = 0usize;
     let mut cleaned_paths = Vec::new();
 
-    for (idx, target) in targets.iter().enumerate() {
+    // Pending batch of single-file Trash targets (e.g. Duplicate Finder) for 10-40x speedup
+    let mut trash_single_batch: Vec<(&CleanTargetRequest, PathBuf)> = Vec::new();
+
+    let flush_trash_batch = |batch: &mut Vec<(&CleanTargetRequest, PathBuf)>,
+                             outcomes: &mut Vec<CleanItemOutcome>,
+                             total_freed_bytes: &mut u64,
+                             succeeded: &mut usize,
+                             failed: &mut usize,
+                             cleaned_paths: &mut Vec<String>| {
+        if batch.is_empty() {
+            return;
+        }
+        let paths: Vec<PathBuf> = batch.iter().map(|(_, p)| p.clone()).collect();
+        let last_rule = batch.last().map(|(t, _)| t.name.as_str()).unwrap_or("");
+        let last_path = batch.last().map(|(t, _)| t.path.as_str()).unwrap_or("");
+
+        if trash::delete_all(&paths).is_ok() {
+            let mut batch_files = 0u64;
+            let mut batch_bytes = 0u64;
+            for (target, _) in batch.iter() {
+                *succeeded += 1;
+                *total_freed_bytes += target.size_bytes;
+                cleaned_paths.push(target.path.clone());
+                outcomes.push(CleanItemOutcome {
+                    path: target.path.clone(),
+                    name: target.name.clone(),
+                    freed_bytes: target.size_bytes,
+                    success: true,
+                    dry_run: false,
+                    error: None,
+                });
+                batch_files += target.file_count.max(1);
+                batch_bytes += target.size_bytes;
+            }
+            tracker.record(batch_files, batch_bytes, last_rule, last_path, true);
+        } else {
+            // Fall back per-item only for this small batch to report exact per-target errors
+            for (target, valid_path) in batch.iter() {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let est_files = target.file_count.max(1);
+                match trash::delete(valid_path) {
+                    Ok(()) => {
+                        *succeeded += 1;
+                        *total_freed_bytes += target.size_bytes;
+                        cleaned_paths.push(target.path.clone());
+                        outcomes.push(CleanItemOutcome {
+                            path: target.path.clone(),
+                            name: target.name.clone(),
+                            freed_bytes: target.size_bytes,
+                            success: true,
+                            dry_run: false,
+                            error: None,
+                        });
+                        tracker.record(est_files, target.size_bytes, &target.name, &target.path, false);
+                    }
+                    Err(err) => {
+                        *failed += 1;
+                        outcomes.push(CleanItemOutcome {
+                            path: target.path.clone(),
+                            name: target.name.clone(),
+                            freed_bytes: 0,
+                            success: false,
+                            dry_run: false,
+                            error: Some(err.to_string()),
+                        });
+                        tracker.record(est_files, 0, &target.name, &target.path, false);
+                    }
+                }
+            }
+            tracker.emit_current(last_rule, last_path, true);
+        }
+        batch.clear();
+    };
+
+    for target in targets {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
 
-        let percent = (((idx + 1) * 100) / total).min(100) as u8;
-        on_progress(ProgressEvent {
-            phase: if dry_run {
-                "dry_run".to_string()
-            } else {
-                "cleaning".to_string()
-            },
-            current_rule: target.name.clone(),
-            current_path: target.path.clone(),
-            scanned_items: idx + 1,
-            found_bytes: total_freed_bytes,
-            percent,
-        });
-
+        let est_files = target.file_count.max(1);
         let target_path = PathBuf::from(&target.path);
-        match validate_target_path(&target_path, whitelist) {
+
+        match validate_target_path_with_whitelist(&target_path, &wl) {
             Err(err) => {
+                flush_trash_batch(
+                    &mut trash_single_batch,
+                    &mut outcomes,
+                    &mut total_freed_bytes,
+                    &mut succeeded,
+                    &mut failed,
+                    &mut cleaned_paths,
+                );
                 failed += 1;
                 outcomes.push(CleanItemOutcome {
                     path: target.path.clone(),
@@ -460,6 +942,7 @@ where
                     dry_run,
                     error: Some(err.to_string()),
                 });
+                tracker.record(est_files, 0, &target.name, &target.path, true);
             }
             Ok(valid_path) => {
                 if dry_run {
@@ -473,48 +956,122 @@ where
                         dry_run: true,
                         error: None,
                     });
-                } else {
-                    let result = if target.contents_only && valid_path.is_dir() {
-                        clean_directory_contents(&valid_path, mode, whitelist, cancel)
-                    } else {
-                        match mode {
-                            DeleteMode::Trash => {
-                                trash::delete(&valid_path).map_err(|e| e.to_string())
-                            }
-                            DeleteMode::Permanent => safe_remove_permanent(&valid_path),
-                        }
-                    };
+                    tracker.record(est_files, target.size_bytes, &target.name, &target.path, true);
+                    continue;
+                }
 
-                    match result {
-                        Ok(()) => {
-                            succeeded += 1;
-                            total_freed_bytes += target.size_bytes;
-                            cleaned_paths.push(target.path.clone());
-                            outcomes.push(CleanItemOutcome {
-                                path: target.path.clone(),
-                                name: target.name.clone(),
-                                freed_bytes: target.size_bytes,
-                                success: true,
-                                dry_run: false,
-                                error: None,
-                            });
+                // Batch consecutive single-file Trash targets together
+                if mode == DeleteMode::Trash && !target.contents_only && valid_path.is_file() {
+                    trash_single_batch.push((target, valid_path));
+                    if trash_single_batch.len() >= TRASH_BATCH_SIZE {
+                        flush_trash_batch(
+                            &mut trash_single_batch,
+                            &mut outcomes,
+                            &mut total_freed_bytes,
+                            &mut succeeded,
+                            &mut failed,
+                            &mut cleaned_paths,
+                        );
+                    }
+                    continue;
+                }
+
+                flush_trash_batch(
+                    &mut trash_single_batch,
+                    &mut outcomes,
+                    &mut total_freed_bytes,
+                    &mut succeeded,
+                    &mut failed,
+                    &mut cleaned_paths,
+                );
+
+                // Announce start of this target immediately so UI shows the active item
+                tracker.emit_current(&target.name, &target.path, true);
+
+                let mut reported_files = 0u64;
+                let mut reported_bytes = 0u64;
+
+                let result = if target.contents_only && valid_path.is_dir() {
+                    clean_directory_contents(
+                        &valid_path,
+                        mode,
+                        &wl,
+                        cancel,
+                        &target.name,
+                        est_files,
+                        target.size_bytes,
+                        &tracker,
+                        &pool,
+                    )
+                    .map(|(f, b)| {
+                        reported_files = f;
+                        reported_bytes = b;
+                    })
+                } else {
+                    match mode {
+                        DeleteMode::Trash => trash::delete(&valid_path).map_err(|e| e.to_string()),
+                        DeleteMode::Permanent => safe_remove_permanent_root(
+                            &valid_path,
+                            cancel,
+                            &target.name,
+                            &tracker,
+                            &pool,
+                        )
+                        .map(|(f, b)| {
+                            reported_files = f;
+                            reported_bytes = b;
+                        }),
+                    }
+                };
+
+                match result {
+                    Ok(()) => {
+                        succeeded += 1;
+                        total_freed_bytes += target.size_bytes;
+                        cleaned_paths.push(target.path.clone());
+                        outcomes.push(CleanItemOutcome {
+                            path: target.path.clone(),
+                            name: target.name.clone(),
+                            freed_bytes: target.size_bytes,
+                            success: true,
+                            dry_run: false,
+                            error: None,
+                        });
+                        if !cancel.load(Ordering::Relaxed) {
+                            let rem_files = est_files.saturating_sub(reported_files);
+                            let rem_bytes = target.size_bytes.saturating_sub(reported_bytes);
+                            tracker.record(rem_files, rem_bytes, &target.name, &target.path, true);
                         }
-                        Err(err) => {
-                            failed += 1;
-                            outcomes.push(CleanItemOutcome {
-                                path: target.path.clone(),
-                                name: target.name.clone(),
-                                freed_bytes: 0,
-                                success: false,
-                                dry_run: false,
-                                error: Some(err),
-                            });
-                        }
+                    }
+                    Err(err) => {
+                        failed += 1;
+                        outcomes.push(CleanItemOutcome {
+                            path: target.path.clone(),
+                            name: target.name.clone(),
+                            freed_bytes: 0,
+                            success: false,
+                            dry_run: false,
+                            error: Some(err),
+                        });
+                        let rem_files = est_files.saturating_sub(reported_files);
+                        tracker.record(rem_files, 0, &target.name, &target.path, true);
                     }
                 }
             }
         }
     }
+
+    flush_trash_batch(
+        &mut trash_single_batch,
+        &mut outcomes,
+        &mut total_freed_bytes,
+        &mut succeeded,
+        &mut failed,
+        &mut cleaned_paths,
+    );
+
+    drop(pool);
+    tracker.emit_done();
 
     let timestamp = Utc::now().to_rfc3339();
     if !dry_run && succeeded > 0 {
@@ -605,6 +1162,7 @@ mod tests {
         let req = vec![CleanTargetRequest {
             path: cache_dir.to_string_lossy().to_string(),
             size_bytes: 1024,
+            file_count: 1,
             rule_id: "test_cache".to_string(),
             name: "Test Cache".to_string(),
             contents_only: false,
@@ -619,5 +1177,50 @@ mod tests {
         let real_report = clean_targets(&req, DeleteMode::Permanent, false, &[], &cancel, |_| {});
         assert_eq!(real_report.succeeded, 1);
         assert!(!cache_dir.exists());
+    }
+
+    #[test]
+    fn clean_contents_only_emits_granular_progress_and_preserves_container() {
+        let temp = TempDir::new().unwrap();
+        let container = temp.path().join("temp_container");
+        fs::create_dir_all(container.join("nested")).unwrap();
+
+        for i in 0..20 {
+            fs::write(container.join(format!("f_{i}.tmp")), vec![7u8; 512]).unwrap();
+        }
+        for i in 0..10 {
+            fs::write(
+                container.join("nested").join(format!("n_{i}.tmp")),
+                vec![9u8; 256],
+            )
+            .unwrap();
+        }
+
+        let req = vec![CleanTargetRequest {
+            path: container.to_string_lossy().to_string(),
+            size_bytes: 20 * 512 + 10 * 256,
+            file_count: 30,
+            rule_id: "os_temp".to_string(),
+            name: "OS Temp".to_string(),
+            contents_only: true,
+        }];
+        let cancel = AtomicBool::new(false);
+        let events: Mutex<Vec<ProgressEvent>> = Mutex::new(Vec::new());
+
+        let report = clean_targets(&req, DeleteMode::Permanent, false, &[], &cancel, |ev| {
+            events.lock().unwrap().push(ev);
+        });
+
+        assert_eq!(report.succeeded, 1);
+        assert!(container.exists());
+        assert_eq!(fs::read_dir(&container).unwrap().count(), 0);
+
+        let recorded = events.into_inner().unwrap();
+        assert!(recorded.len() >= 2);
+        let last = recorded.last().unwrap();
+        assert_eq!(last.phase, "done");
+        assert_eq!(last.percent, 100);
+        assert_eq!(last.scanned_items, 30);
+        assert_eq!(last.total_items, Some(30));
     }
 }

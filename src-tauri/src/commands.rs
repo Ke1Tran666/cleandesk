@@ -344,3 +344,8 @@ pub async fn restore_relocation_cmd(
 pub fn remove_relocation_record_cmd(record_id: String) -> Result<Vec<RelocatedRecord>, String> {
     remove_relocation_record(&record_id)
 }
+
+#[tauri::command]
+pub async fn check_latest_release() -> Result<crate::updater::AppUpdateInfo, String> {
+    crate::updater::check_latest_github_release().await
+}

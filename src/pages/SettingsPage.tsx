@@ -1,16 +1,22 @@
 import { lazy, Suspense, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  AlertTriangle,
+  ArrowUpCircle,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronRight,
   CloudFog,
+  Download,
   Droplets,
+  ExternalLink,
   FileText,
   FolderPlus,
   Gem,
   Heart,
   Layers,
+  Loader2,
   Monitor,
   Moon,
   QrCode,
@@ -19,15 +25,18 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  Store,
   Sun,
   Trash2,
 } from "lucide-react";
 import { PageHeader } from "@/components/patterns/PageShell";
+import { ProgressBar } from "@/components/ui/Banner";
 import { Button, IconButton } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { policyDocuments, type PolicyTab } from "@/i18n/policies";
 import { translations } from "@/i18n/translations";
 import { cn } from "@/lib/cn";
-import { checkForAppUpdate, pickFolder } from "@/lib/tauri";
+import { openExternalUrl, pickFolder } from "@/lib/tauri";
 import { useCleanerStore } from "@/stores/useCleanerStore";
 import type { SurfaceStyle, ThemePreference } from "@/types/cleaner";
 
@@ -39,13 +48,35 @@ const DonateModal = lazy(() =>
 );
 
 export function SettingsPage() {
-  const { uiMode, setUiMode, config, saveAppConfig, platform } = useCleanerStore(
+  const {
+    uiMode,
+    setUiMode,
+    config,
+    saveAppConfig,
+    platform,
+    updateInfo,
+    isCheckingUpdate,
+    isInstallingUpdate,
+    updateDownloadPercent,
+    updateInstalled,
+    updateError,
+    checkForUpdates,
+    installAvailableUpdate,
+  } = useCleanerStore(
     useShallow((s) => ({
       uiMode: s.uiMode,
       setUiMode: s.setUiMode,
       config: s.config,
       saveAppConfig: s.saveAppConfig,
       platform: s.platform,
+      updateInfo: s.updateInfo,
+      isCheckingUpdate: s.isCheckingUpdate,
+      isInstallingUpdate: s.isInstallingUpdate,
+      updateDownloadPercent: s.updateDownloadPercent,
+      updateInstalled: s.updateInstalled,
+      updateError: s.updateError,
+      checkForUpdates: s.checkForUpdates,
+      installAvailableUpdate: s.installAvailableUpdate,
     }))
   );
   const t = translations[config.language];
@@ -54,8 +85,6 @@ export function SettingsPage() {
   const [staleDays, setStaleDays] = useState(config.staleArtifactDays);
   const [maxDepth, setMaxDepth] = useState(config.maxProjectScanDepth);
   const [savedToast, setSavedToast] = useState(false);
-  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [openPolicy, setOpenPolicy] = useState<PolicyTab | null>(null);
   const [donateMethod, setDonateMethod] = useState<"bank" | "momo" | null>(null);
   const policies = policyDocuments[config.language];
@@ -103,13 +132,14 @@ export function SettingsPage() {
   };
 
   const handleCheckUpdate = async () => {
-    setCheckingUpdate(true);
-    setUpdateStatus(null);
-    const res = await checkForAppUpdate();
-    setCheckingUpdate(false);
-    setUpdateStatus(
-      res.available ? `v${res.version} available on GitHub Releases` : t.settings.upToDate
-    );
+    await checkForUpdates({ silent: false });
+  };
+
+  const handleToggleAutoCheck = async () => {
+    await saveAppConfig({
+      ...config,
+      checkUpdatesOnStart: !config.checkUpdatesOnStart,
+    });
   };
 
   const themeOptions: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
@@ -593,32 +623,189 @@ export function SettingsPage() {
       </section>
 
       {/* Updates & About */}
-      <section className="space-y-3 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
+      <section className="space-y-4 rounded-2xl border border-border-subtle bg-surface-card p-5 shadow-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Shield className="h-4.5 w-4.5 text-accent-fg" aria-hidden="true" />
-            <h3 className="text-[15px] font-semibold text-fg-primary">
-              {t.settings.updates} (v{platform?.appVersion ?? "0.1.2"})
-            </h3>
+            <div>
+              <h3 className="text-[15px] font-semibold text-fg-primary">
+                {t.settings.updates} (v{platform?.appVersion ?? "0.1.3"})
+              </h3>
+              <p className="mt-0.5 text-xs text-fg-muted">
+                {t.settings.updateChannelLabel}:{" "}
+                <span className="font-medium text-fg-secondary">
+                  {updateInfo?.isStoreInstall ? "Microsoft Store" : "GitHub Releases"}
+                </span>
+              </p>
+            </div>
           </div>
           <Button
             variant="secondary"
             size="sm"
-            disabled={checkingUpdate}
+            disabled={isCheckingUpdate || isInstallingUpdate}
             onClick={() => void handleCheckUpdate()}
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 ${isCheckingUpdate ? "animate-spin" : ""}`}
               aria-hidden="true"
             />
-            {checkingUpdate ? t.settings.checkingUpdate : t.settings.checkUpdate}
+            {isCheckingUpdate ? t.settings.checkingUpdate : t.settings.checkUpdate}
           </Button>
         </div>
-        {updateStatus && (
-          <p role="status" className="text-[13px] font-medium text-safe-fg">
-            {updateStatus}
-          </p>
+
+        {/* Auto-check on startup toggle */}
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-subtle/60 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-medium text-fg-primary">
+              {t.settings.autoCheckUpdates}
+            </p>
+            <p className="mt-0.5 text-xs text-fg-secondary">
+              {t.settings.autoCheckUpdatesDesc}
+            </p>
+          </div>
+          <Checkbox
+            checked={config.checkUpdatesOnStart}
+            onChange={() => void handleToggleAutoCheck()}
+            ariaLabel={t.settings.autoCheckUpdates}
+          />
+        </div>
+
+        {/* Update check error */}
+        {updateError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-risk-danger-border bg-risk-danger-soft px-4 py-3 text-[13px] text-risk-danger-fg"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{t.settings.updateCheckFailed}</p>
+              <p className="mt-0.5 break-words text-xs opacity-90">{updateError}</p>
+            </div>
+          </div>
         )}
+
+        {/* New version available card */}
+        {updateInfo?.available && (
+          <div
+            role="status"
+            className="space-y-3 rounded-xl border border-accent-border bg-accent-soft/50 p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <ArrowUpCircle className="mt-0.5 h-5 w-5 shrink-0 text-accent-fg" aria-hidden="true" />
+                <div>
+                  <p className="text-sm font-bold text-fg-primary">
+                    {updateInstalled
+                      ? t.settings.updateInstalledBanner
+                      : `${t.settings.updateAvailableTitle} v${updateInfo.latestVersion}`}
+                  </p>
+                  <p className="mt-0.5 text-xs text-fg-secondary">
+                    {t.settings.currentVersionLabel} v{updateInfo.currentVersion} → v
+                    {updateInfo.latestVersion}
+                    {updateInfo.publishedAt
+                      ? ` · ${new Date(updateInfo.publishedAt).toLocaleDateString(
+                          config.language === "vi" ? "vi-VN" : "en-US"
+                        )}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {updateInfo.canAutoInstall && !updateInstalled && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={isInstallingUpdate}
+                    onClick={() => void installAvailableUpdate()}
+                  >
+                    {isInstallingUpdate ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {isInstallingUpdate
+                      ? `${t.settings.downloadingUpdate} ${updateDownloadPercent ?? 0}%`
+                      : t.settings.installNow}
+                  </Button>
+                )}
+
+                {updateInfo.storeUrl && (
+                  <Button
+                    variant={updateInfo.isStoreInstall ? "primary" : "secondary"}
+                    size="sm"
+                    onClick={() => void openExternalUrl(updateInfo.storeUrl!)}
+                  >
+                    <Store className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t.settings.openMicrosoftStore}
+                  </Button>
+                )}
+
+                {!updateInfo.isStoreInstall && updateInfo.downloadUrl && (
+                  <Button
+                    variant={updateInfo.canAutoInstall ? "secondary" : "primary"}
+                    size="sm"
+                    onClick={() => void openExternalUrl(updateInfo.downloadUrl!)}
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t.settings.downloadUpdate}
+                  </Button>
+                )}
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void openExternalUrl(updateInfo.releaseUrl)}
+                >
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t.settings.openGithubReleases}
+                </Button>
+              </div>
+            </div>
+
+            {isInstallingUpdate && (
+              <ProgressBar
+                percent={updateDownloadPercent ?? 0}
+                tone="accent"
+                size="md"
+              />
+            )}
+
+            {updateInstalled && (
+              <p className="text-xs font-medium text-safe-fg">{t.settings.updateRestartHint}</p>
+            )}
+
+            {updateInfo.releaseNotes.trim() && (
+              <div className="max-h-40 overflow-y-auto rounded-lg border border-border-subtle bg-surface-card/80 p-3 text-xs leading-relaxed text-fg-secondary whitespace-pre-wrap">
+                {updateInfo.releaseNotes.trim()}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Up-to-date status */}
+        {updateInfo && !updateInfo.available && !updateError && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-safe-border bg-safe-soft px-4 py-3 text-[13px] text-safe-fg"
+          >
+            <div className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {t.settings.upToDate} (v{updateInfo.currentVersion})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(updateInfo.releaseUrl)}
+              className="inline-flex items-center gap-1 text-xs font-semibold underline-offset-2 hover:underline"
+            >
+              {t.settings.openGithubReleases}
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         <p className="text-[13px] text-fg-secondary">{t.settings.trustNote}</p>
       </section>
 

@@ -1,8 +1,32 @@
+<p align="center">
+  <b>English</b> · <a href="CHANGELOG.vi.md">Tiếng Việt</a>
+</p>
+
 # Changelog
 
 All notable changes to **CleanDesk** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.1.3] - 2026-12-24
+
+### Added
+- **In-App Update Checker & Banner (`updater.rs`, `UpdateBanner.tsx`, `SettingsPage.tsx`):**
+  - Checks GitHub Releases (`releases/latest`) asynchronously via `reqwest` (`rustls`), compares SemVer, and automatically selects the best installer for the current OS & CPU architecture (Windows `.exe`/`.msi`, macOS Apple Silicon vs Intel `.dmg`, Linux `.AppImage`/`.deb`/`.rpm`).
+  - Detects Microsoft Store (`MSIX`) installs on Windows via `GetCurrentPackageFullName` and routes users directly to Store updates when applicable.
+  - Displays a non-intrusive `UpdateBanner` at the top of the app and detailed release notes + one-click download/update controls in *Settings*.
+- **High-Speed Batched Trash, Parallel Permanent Delete & Granular Progress (`safety.rs`, `DryRunModal.tsx`, `CleanerPage.tsx`):**
+  - Batched consecutive single-file Trash deletions and container-directory cleanups via `trash::delete_all` (10–40× faster on Duplicate Finder and OS Temp cleanups) with automatic binary-split / per-item error fallback for locked files.
+  - Parallelized permanent deletion of large root directories using a scoped Rayon thread pool (`build_scoped_pool`) while strictly refusing to follow symlinks or NTFS junctions.
+  - Added thread-safe `CleanProgressTracker` emitting throttled live file counts (`scanned_items` / `total_items`), freed bytes, and active target paths.
+- **In-App Release History & Bilingual Changelog:**
+  - Added structured collapsible release history cards in `RoadmapPage.tsx` (with feature/improvement/fix badges).
+  - Added Vietnamese changelog [CHANGELOG.vi.md](CHANGELOG.vi.md) synced with [CHANGELOG.md](CHANGELOG.md).
+
+### Changed
+- Updated version metadata to `0.1.3` across Cargo workspace, `package.json`, `tauri.conf.json`, UI fallbacks, and documentation.
 
 ---
 
@@ -85,6 +109,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Windows WebView2 low-memory mode (`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`), idle/minimized `TrySuspend`/`Resume`, working-set trimming (`ActiveTaskGuard`), and scoped Rayon pools in `cleaner-core`.
   - Cross-platform GitHub Actions CI and Release pipeline for Windows (`.exe`, `.msi`), macOS (`aarch64` & `x86_64` `.dmg`), and Linux (`.deb`, `.rpm`, `.AppImage`).
 
+[0.1.3]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Ke1Tran666/cleandesk/releases/tag/v0.1.0

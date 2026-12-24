@@ -8,6 +8,7 @@ import {
 } from "@/lib/theme";
 import {
   cancelOperation,
+  checkForAppUpdate,
   executeRelocation,
   getAuditLogs,
   getConfig,
@@ -15,6 +16,7 @@ import {
   getDisks,
   getInstalledApps,
   getPlatformInfo,
+  installPendingAppUpdate,
   removeRelocationRecord,
   restoreRelocation,
   scanAppLeftovers,
@@ -30,6 +32,7 @@ import {
 import type {
   AppConfig,
   AppLeftoverItem,
+  AppUpdateInfo,
   AuditEntry,
   CleanReport,
   DeleteMode,
@@ -112,6 +115,13 @@ interface CleanerState {
   progress: ProgressEvent | null;
   lastReport: CleanReport | null;
   error: string | null;
+  updateInfo: AppUpdateInfo | null;
+  isCheckingUpdate: boolean;
+  isInstallingUpdate: boolean;
+  updateDownloadPercent: number | null;
+  updateInstalled: boolean;
+  updateError: string | null;
+  updateBannerDismissed: boolean;
 
   setActiveTab: (tab: NavTab) => void;
   setUiMode: (mode: UiMode) => void;
@@ -119,6 +129,9 @@ interface CleanerState {
   refreshSystem: () => Promise<void>;
   saveAppConfig: (next: AppConfig) => Promise<void>;
   addWhitelistPath: (path: string) => Promise<void>;
+  checkForUpdates: (opts?: { silent?: boolean }) => Promise<AppUpdateInfo | null>;
+  installAvailableUpdate: () => Promise<boolean>;
+  dismissUpdateBanner: () => void;
   runScanScope: (scope: ScanScope) => Promise<void>;
   runCleanSelected: (mode: DeleteMode, dryRun: boolean) => Promise<CleanReport | null>;
   addDupRoot: (path: string) => void;
@@ -206,6 +219,13 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
   progress: null,
   lastReport: null,
   error: null,
+  updateInfo: null,
+  isCheckingUpdate: false,
+  isInstallingUpdate: false,
+  updateDownloadPercent: null,
+  updateInstalled: false,
+  updateError: null,
+  updateBannerDismissed: false,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
 
@@ -249,10 +269,66 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
         auditLogs,
         error: null,
       });
+
+      const shouldAutoCheck = cfg.checkUpdatesOnStart ?? true;
+      if (shouldAutoCheck) {
+        setTimeout(() => {
+          void get().checkForUpdates({ silent: true });
+        }, 2000);
+      }
     } catch (e) {
       set({ error: String(e) });
     }
   },
+
+  checkForUpdates: async (opts) => {
+    if (get().isCheckingUpdate) return get().updateInfo;
+    set({
+      isCheckingUpdate: true,
+      updateError: null,
+      ...(opts?.silent ? {} : { updateBannerDismissed: false }),
+    });
+    try {
+      const info = await checkForAppUpdate();
+      set({
+        updateInfo: info,
+        isCheckingUpdate: false,
+        updateError: null,
+      });
+      return info;
+    } catch (e) {
+      set({
+        isCheckingUpdate: false,
+        updateError: opts?.silent ? null : String(e),
+      });
+      return null;
+    }
+  },
+
+  installAvailableUpdate: async () => {
+    if (get().isInstallingUpdate) return false;
+    set({ isInstallingUpdate: true, updateDownloadPercent: 0, updateError: null });
+    try {
+      const ok = await installPendingAppUpdate((pct) => {
+        set({ updateDownloadPercent: pct });
+      });
+      set({
+        isInstallingUpdate: false,
+        updateDownloadPercent: ok ? 100 : null,
+        updateInstalled: ok,
+      });
+      return ok;
+    } catch (e) {
+      set({
+        isInstallingUpdate: false,
+        updateDownloadPercent: null,
+        updateError: String(e),
+      });
+      return false;
+    }
+  },
+
+  dismissUpdateBanner: () => set({ updateBannerDismissed: true }),
 
   refreshSystem: async () => {
     try {
@@ -387,12 +463,26 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
     const targets = chosen.map((item) => ({
       path: item.path,
       sizeBytes: item.sizeBytes,
+      fileCount: Math.max(1, item.fileCount),
       ruleId: item.ruleId,
       name: item.name,
       contentsOnly: item.contentsOnly,
     }));
+    const totalFiles = targets.reduce((sum, t) => sum + t.fileCount, 0);
 
-    set({ isCleaning: true, error: null });
+    set({
+      isCleaning: true,
+      progress: {
+        phase: dryRun ? "dry_run" : "cleaning",
+        currentRule: targets[0]?.name ?? "",
+        currentPath: targets[0]?.path ?? "",
+        scannedItems: 0,
+        totalItems: totalFiles,
+        foundBytes: 0,
+        percent: 0,
+      },
+      error: null,
+    });
     try {
       const report = await startClean(targets, mode, dryRun, (ev) => set({ progress: ev }));
       if (!dryRun) {
@@ -522,6 +612,7 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
         .map((f) => ({
           path: f.path,
           sizeBytes: f.sizeBytes,
+          fileCount: 1,
           ruleId: "duplicate_file",
           name: f.fileName,
           contentsOnly: false,
@@ -529,7 +620,19 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
     );
     if (targets.length === 0) return null;
 
-    set({ isCleaning: true, error: null });
+    set({
+      isCleaning: true,
+      progress: {
+        phase: dryRun ? "dry_run" : "cleaning",
+        currentRule: targets[0]?.name ?? "",
+        currentPath: targets[0]?.path ?? "",
+        scannedItems: 0,
+        totalItems: targets.length,
+        foundBytes: 0,
+        percent: 0,
+      },
+      error: null,
+    });
     try {
       const report = await startClean(targets, mode, dryRun, (ev) => set({ progress: ev }));
       if (!dryRun) {
@@ -622,12 +725,26 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
     const targets = items.map((item) => ({
       path: item.path,
       sizeBytes: item.sizeBytes,
+      fileCount: Math.max(1, item.fileCount),
       ruleId: item.ruleId,
       name: item.name,
       contentsOnly: item.contentsOnly,
     }));
+    const totalFiles = targets.reduce((sum, t) => sum + t.fileCount, 0);
 
-    set({ isCleaning: true, error: null });
+    set({
+      isCleaning: true,
+      progress: {
+        phase: dryRun ? "dry_run" : "cleaning",
+        currentRule: targets[0]?.name ?? "",
+        currentPath: targets[0]?.path ?? "",
+        scannedItems: 0,
+        totalItems: totalFiles,
+        foundBytes: 0,
+        percent: 0,
+      },
+      error: null,
+    });
     try {
       const report = await startClean(targets, mode, dryRun, (ev) => set({ progress: ev }));
       if (!dryRun) {

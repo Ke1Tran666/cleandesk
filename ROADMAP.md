@@ -4,7 +4,13 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 
 ---
 
-## Đã hoàn thành — `v0.1.2` (Phiên bản hiện tại)
+## Đã hoàn thành — `v0.1.3` (Phiên bản hiện tại)
+
+- [x] **Kiểm tra cập nhật ngay trong ứng dụng (`updater.rs`, `UpdateBanner.tsx`):** Tự kiểm tra bản phát hành mới nhất từ GitHub Releases, chọn đúng bộ cài theo HĐH/CPU, nhận diện bản cài Microsoft Store (`MSIX`) và hiển thị banner + Release Notes ngay trong *Cài đặt*.
+- [x] **Tăng tốc dọn rác 10–40× & Tiến độ chi tiết (`safety.rs`):** Xóa Thùng rác theo lô (`trash::delete_all`), xóa vĩnh viễn song song bằng scoped Rayon pool và phát tiến độ trực tiếp theo từng tệp (`scanned/total`).
+- [x] **Nhật ký phiên bản song ngữ:** Bổ sung thẻ lịch sử phiên bản trong trang *Lộ trình* và tệp [CHANGELOG.vi.md](CHANGELOG.vi.md).
+
+## Đã hoàn thành — `v0.1.2`
 
 - [x] **Di chuyển dữ liệu & Ứng dụng sang ổ đĩa khác (`relocator.rs`, `StorageRelocatorPage`):** Chuyển thư mục nặng (ZaloPC, Telegram, Ollama, HuggingFace, LM Studio, Downloads, Videos), ứng dụng đã cài hoặc thư mục bất kỳ sang ổ đĩa khác bằng **NTFS Junction / Symlink** (trong suốt với ứng dụng) hoặc di chuyển thuần; tự kiểm tra tiến trình đang chạy, kiểm tra toàn vẹn tệp, chặn thư mục hệ thống/nhạy cảm và **hoàn tác 1 chạm** qua `relocations.json`.
 - [x] **Quản lý ứng dụng đa ổ đĩa & ổ rời USB/Portable (`apps.rs`, `apps_deep.rs`):** Tự phát hiện phần mềm/game Portable trên ổ phụ & ổ cứng rời USB/NVMe, gắn nhãn ổ đĩa/trạng thái ngoại tuyến, chuyển quét Microsoft Store sang Win32 Registry thuần.

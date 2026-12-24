@@ -1,7 +1,7 @@
 {
   "name": "cleandesk",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Cross-platform disk cleanup & developer storage manager for Windows, macOS, and Linux",
   "license": "GPL-3.0-only",
   "type": "module",

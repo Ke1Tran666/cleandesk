@@ -43,6 +43,7 @@ export interface ProgressEvent {
   currentRule: string;
   currentPath: string;
   scannedItems: number;
+  totalItems?: number;
   foundBytes: number;
   percent: number;
 }
@@ -50,6 +51,7 @@ export interface ProgressEvent {
 export interface CleanTargetRequest {
   path: string;
   sizeBytes: number;
+  fileCount?: number;
   ruleId: string;
   name: string;
   contentsOnly: boolean;
@@ -100,6 +102,21 @@ export interface PlatformInfo {
   appVersion: string;
   hasFullDiskAccess: boolean;
   needsFullDiskAccessHint: boolean;
+}
+
+export interface AppUpdateInfo {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseName: string;
+  releaseNotes: string;
+  publishedAt: string | null;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  storeUrl: string | null;
+  isStoreInstall: boolean;
+  canAutoInstall: boolean;
+  checkedAt: string;
 }
 
 export type ThemePreference = "dark" | "light" | "system";

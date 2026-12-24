@@ -190,10 +190,10 @@ export function CleanerPage({ mode }: CleanerPageProps) {
         title={pageTitle}
         subtitle={pageSubtitle}
         actions={
-          isScanning ? (
+          isScanning || isCleaning ? (
             <Button variant="danger" size="lg" onClick={() => void cancelActiveTask()}>
               <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-              {t.cleaner.cancel}
+              {isCleaning ? t.cleaner.cancelClean : t.cleaner.cancel}
             </Button>
           ) : (
             <Button
@@ -215,6 +215,19 @@ export function CleanerPage({ mode }: CleanerPageProps) {
           meta={`${progress.percent}% • ${formatBytes(progress.foundBytes)}`}
           percent={progress.percent}
           currentPath={isAdvanced ? progress.currentPath : undefined}
+        />
+      )}
+
+      {isCleaning && progress && (
+        <TaskProgressBanner
+          label={`${t.cleaner.cleaning} ${progress.currentRule}`}
+          meta={
+            progress.totalItems
+              ? `${progress.percent}% • ${progress.scannedItems.toLocaleString()}/${progress.totalItems.toLocaleString()} ${t.cleaner.files} (${t.cleaner.remainingFiles} ${Math.max(0, progress.totalItems - progress.scannedItems).toLocaleString()}) • ${formatBytes(progress.foundBytes)}`
+              : `${progress.percent}% • ${formatBytes(progress.foundBytes)}`
+          }
+          percent={progress.percent}
+          currentPath={progress.currentPath || undefined}
         />
       )}
 

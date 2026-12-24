@@ -205,6 +205,7 @@ where
         current_rule: display_name(&root),
         current_path: clean_display_path(&root),
         scanned_items: 0,
+        total_items: None,
         found_bytes: 0,
         percent: 5,
     });
@@ -376,6 +377,7 @@ where
                             current_rule: display_name(&root),
                             current_path: clean_display_path(&path),
                             scanned_items: total_files as usize,
+                            total_items: None,
                             found_bytes: total_size_bytes,
                             percent: 55,
                         });
@@ -418,6 +420,7 @@ where
         current_rule: String::new(),
         current_path: String::new(),
         scanned_items: total_files as usize,
+        total_items: None,
         found_bytes: total_size_bytes,
         percent: 100,
     });

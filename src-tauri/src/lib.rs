@@ -2,6 +2,7 @@ mod backdrop;
 mod commands;
 mod memory;
 mod permissions;
+mod updater;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -107,6 +108,7 @@ pub fn run() {
             commands::execute_relocation_cmd,
             commands::restore_relocation_cmd,
             commands::remove_relocation_record_cmd,
+            commands::check_latest_release,
         ])
         .run(tauri::generate_context!())
         .expect("error while running CleanDesk application");

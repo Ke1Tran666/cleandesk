@@ -1,10 +1,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { check } from "@tauri-apps/plugin-updater";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { check, type Update } from "@tauri-apps/plugin-updater";
 import type {
   AppConfig,
   AppLeftoverItem,
+  AppUpdateInfo,
   AuditEntry,
   CleanReport,
   CleanTargetRequest,
@@ -221,14 +222,79 @@ export async function revealInFileManager(path: string): Promise<void> {
   await revealItemInDir(path);
 }
 
-export async function checkForAppUpdate(): Promise<{ available: boolean; version?: string }> {
-  try {
-    const update = await check();
-    if (update?.available) {
-      return { available: true, version: update.version };
-    }
-    return { available: false };
-  } catch {
-    return { available: false };
+export async function openExternalUrl(url: string): Promise<void> {
+  await openUrl(url);
+}
+
+let cachedPendingUpdate: Update | null = null;
+
+export async function checkForAppUpdate(): Promise<AppUpdateInfo> {
+  cachedPendingUpdate = null;
+
+  // Run both GitHub Releases check (always works without signing keys) and
+  // Tauri native signed updater check in parallel.
+  const [githubRes, tauriRes] = await Promise.allSettled([
+    invoke<AppUpdateInfo>("check_latest_release"),
+    check(),
+  ]);
+
+  const ghInfo = githubRes.status === "fulfilled" ? githubRes.value : null;
+  const nativeUpdate = tauriRes.status === "fulfilled" ? tauriRes.value : null;
+
+  if (nativeUpdate?.available) {
+    cachedPendingUpdate = nativeUpdate;
+    const isStoreInstall = ghInfo?.isStoreInstall ?? false;
+    return {
+      available: true,
+      currentVersion: ghInfo?.currentVersion ?? nativeUpdate.currentVersion,
+      latestVersion: nativeUpdate.version,
+      releaseName: ghInfo?.releaseName || `CleanDesk v${nativeUpdate.version}`,
+      releaseNotes: nativeUpdate.body || ghInfo?.releaseNotes || "",
+      publishedAt: nativeUpdate.date ?? ghInfo?.publishedAt ?? null,
+      releaseUrl:
+        ghInfo?.releaseUrl || "https://github.com/Ke1Tran666/cleandesk/releases/latest",
+      downloadUrl: ghInfo?.downloadUrl ?? null,
+      storeUrl: ghInfo?.storeUrl ?? null,
+      isStoreInstall,
+      canAutoInstall: !isStoreInstall,
+      checkedAt: new Date().toISOString(),
+    };
   }
+
+  if (ghInfo) {
+    return ghInfo;
+  }
+
+  const errMsg =
+    githubRes.status === "rejected"
+      ? String(githubRes.reason)
+      : tauriRes.status === "rejected"
+      ? String(tauriRes.reason)
+      : "Unable to check for updates";
+  throw new Error(errMsg);
+}
+
+export async function installPendingAppUpdate(
+  onProgress?: (percent: number) => void
+): Promise<boolean> {
+  if (!cachedPendingUpdate) return false;
+  let totalBytes = 0;
+  let downloadedBytes = 0;
+
+  await cachedPendingUpdate.downloadAndInstall((event) => {
+    if (event.event === "Started") {
+      totalBytes = event.data.contentLength ?? 0;
+      downloadedBytes = 0;
+      onProgress?.(0);
+    } else if (event.event === "Progress") {
+      downloadedBytes += event.data.chunkLength;
+      if (totalBytes > 0) {
+        onProgress?.(Math.min(99, Math.round((downloadedBytes / totalBytes) * 100)));
+      }
+    } else if (event.event === "Finished") {
+      onProgress?.(100);
+    }
+  });
+  cachedPendingUpdate = null;
+  return true;
 }

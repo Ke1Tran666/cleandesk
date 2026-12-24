@@ -3,13 +3,15 @@ import { useShallow } from "zustand/react/shallow";
 import {
   AlertTriangle,
   CheckCircle2,
+  Loader2,
   Play,
   ShieldAlert,
   ShieldCheck,
+  Square,
   Trash2,
 } from "lucide-react";
 import { RiskBadge } from "@/components/RiskBadge";
-import { Banner } from "@/components/ui/Banner";
+import { Banner, ProgressBar } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Dialog } from "@/components/ui/Dialog";
@@ -26,14 +28,17 @@ interface DryRunModalProps {
 }
 
 export function DryRunModal({ items, onClose, onClean }: DryRunModalProps) {
-  const { uiMode, language, isCleaning, runCleanSelected } = useCleanerStore(
-    useShallow((s) => ({
-      uiMode: s.uiMode,
-      language: s.config.language,
-      isCleaning: s.isCleaning,
-      runCleanSelected: s.runCleanSelected,
-    }))
-  );
+  const { uiMode, language, isCleaning, progress, runCleanSelected, cancelActiveTask } =
+    useCleanerStore(
+      useShallow((s) => ({
+        uiMode: s.uiMode,
+        language: s.config.language,
+        isCleaning: s.isCleaning,
+        progress: s.progress,
+        runCleanSelected: s.runCleanSelected,
+        cancelActiveTask: s.cancelActiveTask,
+      }))
+    );
   const cleanFn = onClean ?? runCleanSelected;
   const t = translations[language];
   const isAdvanced = uiMode === "advanced";
@@ -44,8 +49,14 @@ export function DryRunModal({ items, onClose, onClean }: DryRunModalProps) {
 
   const effectiveMode: DeleteMode = isAdvanced ? mode : "trash";
   const totalBytes = items.reduce((sum, i) => sum + i.sizeBytes, 0);
+  const totalEstimatedFiles = items.reduce((sum, i) => sum + Math.max(1, i.fileCount), 0);
   const canExecute =
     items.length > 0 && !isCleaning && (effectiveMode === "trash" || confirmPermanent);
+
+  const progressTotalFiles = Math.max(1, progress?.totalItems ?? totalEstimatedFiles);
+  const progressDoneFiles = Math.min(progress?.scannedItems ?? 0, progressTotalFiles);
+  const progressRemainingFiles = Math.max(0, progressTotalFiles - progressDoneFiles);
+  const progressPercent = Math.min(100, Math.max(0, progress?.percent ?? 0));
 
   const handleDryRun = async () => {
     const res = await cleanFn(effectiveMode, true);
@@ -81,17 +92,28 @@ export function DryRunModal({ items, onClose, onClean }: DryRunModalProps) {
           </div>
 
           <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={onClose}>
-              {t.modal.close}
-            </Button>
+            {isCleaning ? (
+              <Button variant="danger" onClick={() => void cancelActiveTask()}>
+                <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+                {t.cleaner.cancelClean}
+              </Button>
+            ) : (
+              <Button variant="ghost" onClick={onClose}>
+                {t.modal.close}
+              </Button>
+            )}
             <Button
               variant={effectiveMode === "permanent" ? "danger" : "primary"}
               disabled={!canExecute}
               onClick={() => void handleExecute()}
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
+              {isCleaning ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+              )}
               {isCleaning
-                ? t.cleaner.cleaning
+                ? `${t.cleaner.cleaning} ${progressPercent}%`
                 : isAdvanced
                 ? t.modal.executeBtn
                 : t.common.basicCleanBtn}
@@ -103,12 +125,64 @@ export function DryRunModal({ items, onClose, onClean }: DryRunModalProps) {
       <div className="space-y-4">
         <div className="flex items-center justify-between rounded-2xl border border-accent-border bg-accent-soft px-4.5 py-3.5">
           <span className="text-sm font-medium text-fg-primary">
-            {items.length} {t.cleaner.selected.toLowerCase()}
+            {items.length} {t.cleaner.selected.toLowerCase()} ·{" "}
+            <span className="tabular-nums text-fg-secondary">
+              {totalEstimatedFiles.toLocaleString()} {t.cleaner.files}
+            </span>
           </span>
           <span className="text-lg font-bold tabular-nums text-accent-fg">
             {formatBytes(totalBytes)}
           </span>
         </div>
+
+        {isCleaning && progress && (
+          <div className="rounded-2xl border border-accent-border bg-surface-card bg-hero-aura px-4.5 py-4 shadow-card">
+            <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+              <div className="flex min-w-0 items-center gap-2 text-accent-fg">
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                <span className="truncate">
+                  {t.cleaner.cleaning}
+                  {progress.currentRule ? ` ${progress.currentRule}` : ""}
+                </span>
+              </div>
+              <span className="shrink-0 text-base font-bold tabular-nums text-accent-fg">
+                {progressPercent}%
+              </span>
+            </div>
+
+            <ProgressBar
+              percent={progressPercent}
+              tone="accent"
+              size="md"
+              className="mt-2.5"
+            />
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-fg-secondary tabular-nums">
+              <span>
+                {t.cleaner.cleanedFiles}:{" "}
+                <strong className="font-semibold text-fg-primary">
+                  {progressDoneFiles.toLocaleString()} / {progressTotalFiles.toLocaleString()}
+                </strong>{" "}
+                {t.cleaner.files} · {t.cleaner.remainingFiles}:{" "}
+                <strong className="font-semibold text-accent-fg">
+                  {progressRemainingFiles.toLocaleString()}
+                </strong>
+              </span>
+              <span className="font-medium text-fg-primary">
+                {formatBytes(progress.foundBytes)} / {formatBytes(totalBytes)}
+              </span>
+            </div>
+
+            {progress.currentPath && (
+              <p
+                className="mt-1.5 truncate font-mono text-[11px] text-fg-muted"
+                title={progress.currentPath}
+              >
+                {progress.currentPath}
+              </p>
+            )}
+          </div>
+        )}
 
         {!isAdvanced ? (
           <Banner
