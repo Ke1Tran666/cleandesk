@@ -10,7 +10,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "msix:assets": "powershell -NoProfile -ExecutionPolicy Bypass -File packaging/msix/generate-assets.ps1",
+    "msix:build": "powershell -NoProfile -ExecutionPolicy Bypass -File packaging/msix/build-msix.ps1"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
