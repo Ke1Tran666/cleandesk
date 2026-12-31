@@ -16,12 +16,7 @@ export function normalizeSurfaceStyle(raw: unknown): SurfaceStyle {
 }
 
 export function resolveTheme(pref: ThemePreference): ResolvedTheme {
-  if (pref === "light") return "light";
-  if (pref === "dark") return "dark";
-  if (typeof window !== "undefined" && window.matchMedia) {
-    return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  }
-  return "dark";
+  return pref === "light" ? "light" : "dark";
 }
 
 export function applyThemeToDocument(pref: ThemePreference): ResolvedTheme {
@@ -70,7 +65,7 @@ export function applySurfaceStyleToDocument(style: SurfaceStyle): SurfaceStyle {
 export function getInitialStoredTheme(): ThemePreference {
   try {
     const raw = localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === "light" || raw === "dark" || raw === "system") return raw;
+    if (raw === "light" || raw === "dark") return raw;
   } catch {
     // ignore storage restriction
   }

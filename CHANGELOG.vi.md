@@ -10,6 +10,24 @@ Mọi thay đổi đáng chú ý của **CleanDesk** đều được ghi nhận 
 
 ---
 
+## [0.1.4] - 2026-12-31
+
+### Tính năng mới
+- **Quy trình đóng gói Microsoft Store MSIX (`packaging/msix/`, `PRIVACY.md`, `docs/MICROSOFT_STORE.md`):**
+  - Bổ sung bộ script tự động tạo bộ ảnh chuẩn Store (`pnpm msix:assets`) và đóng gói `.msix` (`pnpm msix:build`), tài liệu hướng dẫn phát hành lên Microsoft Store và tệp chính sách quyền riêng tư độc lập `PRIVACY.md`.
+
+### Thay đổi
+- **Nâng cấp hiệu ứng nền DWM gốc Windows 11 & Độ tương phản thanh tiêu đề (`backdrop.rs`):**
+  - Chuyển sang dùng `DWMWA_SYSTEMBACKDROP_TYPE` (Mica / Acrylic gốc của Windows 11) kết hợp thiết lập rõ `DWMWA_CAPTION_COLOR`, `DWMWA_TEXT_COLOR` và vẽ lại khung cửa sổ tức thì (`SetWindowPos` / `RedrawWindow`), vẫn giữ fallback cho Windows 10.
+- **Tinh gọn chuyển đổi giao diện Sáng / Tối trực tiếp (`theme.ts`, `Sidebar.tsx`, `SettingsPage.tsx`, `useCleanerStore.ts`):**
+  - Chuyển nút đổi chủ đề sang chế độ **Sáng / Tối** trực tiếp để đồng bộ nền trong suốt và thanh tiêu đề tức thì, tránh lệch trạng thái.
+- Nâng phiên bản lên `0.1.4` đồng bộ trên Cargo workspace, `package.json`, `tauri.conf.json`, giao diện và tài liệu.
+
+### Sửa lỗi
+- Khắc phục lỗi các nút điều khiển thanh tiêu đề Windows (`—`, `❐`, `✕`) bị mờ hoặc trùng màu trắng trên nền trắng khi chuyển qua lại giữa chế độ Tối ↔ Sáng hoặc đổi chất liệu bề mặt.
+
+---
+
 ## [0.1.3] - 2026-12-24
 
 ### Tính năng mới
@@ -107,6 +125,7 @@ Mọi thay đổi đáng chú ý của **CleanDesk** đều được ghi nhận 
   - Tối ưu RAM trên Windows với WebView2 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`, tạm ngưng `TrySuspend`/`Resume` khi thu nhỏ, giải phóng working-set (`ActiveTaskGuard`) và scoped Rayon pool trong `cleaner-core`.
   - Thiết lập quy trình CI & phát hành tự động đa nền tảng qua GitHub Actions cho Windows (`.exe`, `.msi`), macOS (`aarch64` & `x86_64` `.dmg`) và Linux (`.deb`, `.rpm`, `.AppImage`).
 
+[0.1.4]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.0...v0.1.1

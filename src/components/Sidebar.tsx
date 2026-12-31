@@ -9,7 +9,6 @@ import {
   HardDrive,
   Heart,
   Languages,
-  Monitor,
   Moon,
   PackageMinus,
   PanelLeftClose,
@@ -46,8 +45,7 @@ interface NavGroup {
 
 const NEXT_THEME: Record<ThemePreference, ThemePreference> = {
   dark: "light",
-  light: "system",
-  system: "dark",
+  light: "dark",
 };
 
 export function Sidebar() {
@@ -169,15 +167,9 @@ export function Sidebar() {
     });
   };
 
-  const themeLabel =
-    config.theme === "light"
-      ? t.common.themeLight
-      : config.theme === "system"
-      ? t.common.themeSystem
-      : t.common.themeDark;
+  const themeLabel = config.theme === "light" ? t.common.themeLight : t.common.themeDark;
 
-  const ThemeIcon =
-    config.theme === "light" ? Sun : config.theme === "system" ? Monitor : Moon;
+  const ThemeIcon = config.theme === "light" ? Sun : Moon;
 
   const renderNavButton = (item: NavItem) => {
     const Icon = item.icon;
@@ -420,7 +412,7 @@ export function Sidebar() {
             <span className="truncate">
               {platform ? `${platform.os} (${platform.arch})` : "desktop"}
             </span>
-            <span className="shrink-0">v{platform?.appVersion ?? "0.1.3"}</span>
+            <span className="shrink-0">v{platform?.appVersion ?? "0.1.4"}</span>
           </div>
         )}
       </div>

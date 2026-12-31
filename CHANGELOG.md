@@ -10,6 +10,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.1.4] - 2026-12-31
+
+### Added
+- **Microsoft Store MSIX Packaging Pipeline (`packaging/msix/`, `PRIVACY.md`, `docs/MICROSOFT_STORE.md`):**
+  - Added automated MSIX asset generation (`pnpm msix:assets`) and packaging (`pnpm msix:build`) scripts, Microsoft Store visual assets, submission documentation, and a standalone `PRIVACY.md` policy.
+
+### Changed
+- **Windows 11 Native DWM Backdrop & Titlebar Contrast (`backdrop.rs`):**
+  - Switched Windows 11 translucent surface styles to native `DWMWA_SYSTEMBACKDROP_TYPE` (Mica / Acrylic) with explicit `DWMWA_CAPTION_COLOR` and `DWMWA_TEXT_COLOR` plus immediate non-client frame repaint (`SetWindowPos` / `RedrawWindow`), keeping legacy Windows 10 fallback intact.
+- **Direct Light / Dark Theme Switching (`theme.ts`, `Sidebar.tsx`, `SettingsPage.tsx`, `useCleanerStore.ts`):**
+  - Simplified theme preference to direct **Light** and **Dark** modes for immediate, predictable window backdrop and titlebar synchronization.
+- Updated version metadata to `0.1.4` across Cargo workspace, `package.json`, `tauri.conf.json`, UI fallbacks, and documentation.
+
+### Fixed
+- Fixed Windows titlebar caption controls (`—`, `❐`, `✕`) rendering with low contrast or white-on-white artifacts when toggling between Dark and Light themes or switching surface materials.
+
+---
+
 ## [0.1.3] - 2026-12-24
 
 ### Added
@@ -109,6 +127,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Windows WebView2 low-memory mode (`COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`), idle/minimized `TrySuspend`/`Resume`, working-set trimming (`ActiveTaskGuard`), and scoped Rayon pools in `cleaner-core`.
   - Cross-platform GitHub Actions CI and Release pipeline for Windows (`.exe`, `.msi`), macOS (`aarch64` & `x86_64` `.dmg`), and Linux (`.deb`, `.rpm`, `.AppImage`).
 
+[0.1.4]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Ke1Tran666/cleandesk/compare/v0.1.0...v0.1.1

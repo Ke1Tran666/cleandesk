@@ -4,7 +4,12 @@ Tài liệu theo dõi các phiên bản đã hoàn thiện và kế hoạch tín
 
 ---
 
-## Đã hoàn thành — `v0.1.3` (Phiên bản hiện tại)
+## Đã hoàn thành — `v0.1.4` (Phiên bản hiện tại)
+
+- [x] **Đóng gói Microsoft Store (`packaging/msix/`, `PRIVACY.md`):** Bổ sung pipeline tạo tài nguyên & đóng gói `.msix` (`msix:assets`, `msix:build`) cùng hướng dẫn phát hành Microsoft Store và tệp chính sách quyền riêng tư độc lập.
+- [x] **Nâng cấp nền trong suốt DWM gốc Windows 11 & Sửa lỗi thanh tiêu đề (`backdrop.rs`):** Dùng `DWMWA_SYSTEMBACKDROP_TYPE` (Mica/Acrylic) kết hợp `DWMWA_CAPTION_COLOR` / `DWMWA_TEXT_COLOR` để giữ rõ nét các nút tiêu đề (`—`, `❐`, `✕`) ở cả chế độ Sáng và Tối; tinh gọn chuyển đổi trực tiếp Sáng/Tối.
+
+## Đã hoàn thành — `v0.1.3`
 
 - [x] **Kiểm tra cập nhật ngay trong ứng dụng (`updater.rs`, `UpdateBanner.tsx`):** Tự kiểm tra bản phát hành mới nhất từ GitHub Releases, chọn đúng bộ cài theo HĐH/CPU, nhận diện bản cài Microsoft Store (`MSIX`) và hiển thị banner + Release Notes ngay trong *Cài đặt*.
 - [x] **Tăng tốc dọn rác 10–40× & Tiến độ chi tiết (`safety.rs`):** Xóa Thùng rác theo lô (`trash::delete_all`), xóa vĩnh viễn song song bằng scoped Rayon pool và phát tiến độ trực tiếp theo từng tệp (`scanned/total`).

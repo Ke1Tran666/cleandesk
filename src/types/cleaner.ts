@@ -119,7 +119,7 @@ export interface AppUpdateInfo {
   checkedAt: string;
 }
 
-export type ThemePreference = "dark" | "light" | "system";
+export type ThemePreference = "dark" | "light";
 export type SurfaceStyle = "default" | "glass" | "crystal" | "frosted";
 export type UiMode = "basic" | "advanced";
 

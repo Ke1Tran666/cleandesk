@@ -251,8 +251,7 @@ export const useCleanerStore = create<CleanerState>((set, get) => ({
         getConfig(),
         getAuditLogs(15),
       ]);
-      const normalizedTheme =
-        cfg.theme === "light" || cfg.theme === "system" ? cfg.theme : "dark";
+      const normalizedTheme = cfg.theme === "light" ? "light" : "dark";
       const normalizedSurface = normalizeSurfaceStyle(cfg.surfaceStyle);
       applyThemeToDocument(normalizedTheme);
       applySurfaceStyleToDocument(normalizedSurface);

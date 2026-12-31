@@ -114,7 +114,7 @@ Built with **Tauri v2** (using the OS native WebView instead of bundling Chromiu
 - **Tiny installers:** Windows NSIS setup is **~2.2 MB** (`.msi` **~2.9 MB**), macOS `.dmg` is **~2.6–2.8 MB**, and Linux `.deb`/`.rpm` are **~3.4 MB**, compiled with Rust release `LTO + opt-level="s" + strip`.
 - **Low-memory runtime on Windows:** Enables official WebView2 `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW`, suspends rendering (`TrySuspend`) when minimized and idle, and trims unused OS working-set pages on startup, focus loss, and background task completion.
 
-| Package (`v0.1.3`) | Supported OS | Formats | Size |
+| Package (`v0.1.4`) | Supported OS | Formats | Size |
 | :--- | :--- | :--- | :---: |
 | **Windows** | Windows 10, 11 (x64) | `.exe` (NSIS EN/VI) · `.msi` | **~2.2 MB** (`.exe`) · **~2.9 MB** (`.msi`) |
 | **macOS** | macOS 11+ (Apple Silicon & Intel) | `.dmg` (`aarch64` / `x86_64`) | **~2.6 MB** (ARM64) · **~2.8 MB** (Intel) |

@@ -15,7 +15,6 @@ export const translations = {
       expandSidebar: "Mở rộng thanh bên",
       themeDark: "Tối",
       themeLight: "Sáng",
-      themeSystem: "Hệ thống",
       switchLanguage: "Chuyển ngôn ngữ",
       switchTheme: "Chuyển giao diện",
       changeTarget: "Thay đổi",
@@ -413,9 +412,28 @@ export const translations = {
       v03DistDesc: "Ký số Windows miễn phí qua SignPath.io (GPL-3.0) và phát hành chính thức lên Winget, Homebrew Cask, Flathub & AUR.",
       shippedReleases: [
         {
+          version: "v0.1.4",
+          date: "2026-12-31",
+          isLatest: true,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Bổ sung quy trình đóng gói Microsoft Store MSIX (msix:assets, msix:build), bộ tài nguyên Store và tệp PRIVACY.md",
+            },
+            {
+              kind: "improve" as const,
+              text: "Nâng cấp hiệu ứng nền trong suốt sang DWM gốc Windows 11 (Mica/Acrylic) và tinh gọn nút chuyển Sáng / Tối trực tiếp",
+            },
+            {
+              kind: "fix" as const,
+              text: "Khắc phục lỗi nút thanh tiêu đề Windows (—, ❐, ✕) bị mờ hoặc trùng màu khi chuyển chế độ Sáng ↔ Tối",
+            },
+          ],
+        },
+        {
           version: "v0.1.3",
           date: "2026-12-24",
-          isLatest: true,
+          isLatest: false,
           items: [
             {
               kind: "feat" as const,
@@ -649,7 +667,6 @@ export const translations = {
       expandSidebar: "Expand sidebar",
       themeDark: "Dark",
       themeLight: "Light",
-      themeSystem: "System",
       switchLanguage: "Switch language",
       switchTheme: "Switch theme",
       changeTarget: "Change",
@@ -1047,9 +1064,28 @@ export const translations = {
       v03DistDesc: "Free OSS Windows signing via SignPath.io (GPL-3.0) and official distribution via Winget, Homebrew Cask, Flathub & AUR.",
       shippedReleases: [
         {
+          version: "v0.1.4",
+          date: "2026-12-31",
+          isLatest: true,
+          items: [
+            {
+              kind: "feat" as const,
+              text: "Added Microsoft Store MSIX packaging pipeline (msix:assets, msix:build), Store visual assets, and standalone PRIVACY.md",
+            },
+            {
+              kind: "improve" as const,
+              text: "Upgraded Windows 11 translucent backdrops to native DWMWA_SYSTEMBACKDROP_TYPE (Mica/Acrylic) and streamlined direct Light/Dark theme switching",
+            },
+            {
+              kind: "fix" as const,
+              text: "Fixed Windows titlebar controls (—, ❐, ✕) losing contrast or rendering white-on-white when switching Light ↔ Dark mode",
+            },
+          ],
+        },
+        {
           version: "v0.1.3",
           date: "2026-12-24",
-          isLatest: true,
+          isLatest: false,
           items: [
             {
               kind: "feat" as const,

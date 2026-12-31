@@ -51,11 +51,6 @@ export default function App() {
 
   useEffect(() => {
     applyThemeToDocument(theme);
-    if (theme !== "system" || !window.matchMedia) return;
-    const mq = window.matchMedia("(prefers-color-scheme: light)");
-    const onChange = () => applyThemeToDocument("system");
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
   }, [theme]);
 
   useEffect(() => {

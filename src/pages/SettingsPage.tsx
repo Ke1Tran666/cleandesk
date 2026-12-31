@@ -17,7 +17,6 @@ import {
   Heart,
   Layers,
   Loader2,
-  Monitor,
   Moon,
   QrCode,
   RefreshCw,
@@ -145,7 +144,6 @@ export function SettingsPage() {
   const themeOptions: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
     { value: "light", label: t.common.themeLight, icon: Sun },
     { value: "dark", label: t.common.themeDark, icon: Moon },
-    { value: "system", label: t.common.themeSystem, icon: Monitor },
   ];
 
   const surfaceOptions: {
@@ -629,7 +627,7 @@ export function SettingsPage() {
             <Shield className="h-4.5 w-4.5 text-accent-fg" aria-hidden="true" />
             <div>
               <h3 className="text-[15px] font-semibold text-fg-primary">
-                {t.settings.updates} (v{platform?.appVersion ?? "0.1.3"})
+                {t.settings.updates} (v{platform?.appVersion ?? "0.1.4"})
               </h3>
               <p className="mt-0.5 text-xs text-fg-muted">
                 {t.settings.updateChannelLabel}:{" "}
