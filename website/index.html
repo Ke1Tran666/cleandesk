@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CleanDesk — Cross-Platform Disk Cleaner, Uninstaller & S.M.A.R.T. Monitor</title>
+    <meta
+      name="description"
+      content="Open-source cross-platform disk cleaner, app uninstaller & leftover cleaner, storage relocator, Treemap analyzer, and native S.M.A.R.T. health monitor. Built with Rust & Tauri v2. 100% local-first, zero telemetry."
+    />
+    <meta property="og:title" content="CleanDesk — Fast, Safe, Local-First Disk Cleaner" />
+    <meta
+      property="og:description"
+      content="Reclaim gigabytes of dev caches, AI models, app leftovers & duplicates. Built with Rust & Tauri v2 for Windows, macOS & Linux. ~2.2 MB installer, zero telemetry."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./images/dashboard.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0b0d16" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem("cleandesk-web-theme");
+          var theme =
+            saved === "light" || saved === "dark"
+              ? saved
+              : window.matchMedia("(prefers-color-scheme: light)").matches
+                ? "light"
+                : "dark";
+          document.documentElement.setAttribute("data-theme", theme);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
