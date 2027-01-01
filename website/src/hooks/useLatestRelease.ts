@@ -8,19 +8,33 @@ export interface ReleaseAsset {
   size: number;
 }
 
+export interface MatchedAsset {
+  url: string;
+  size: number;
+}
+
 export interface ReleaseInfo {
   version: string;
   releaseUrl: string;
   publishedAt: string | null;
   assets: {
-    winExe?: string;
-    winMsi?: string;
-    macArm?: string;
-    macIntel?: string;
-    linuxDeb?: string;
-    linuxRpm?: string;
-    linuxAppImage?: string;
+    winExe?: MatchedAsset;
+    winMsi?: MatchedAsset;
+    macArm?: MatchedAsset;
+    macIntel?: MatchedAsset;
+    linuxDeb?: MatchedAsset;
+    linuxRpm?: MatchedAsset;
+    linuxAppImage?: MatchedAsset;
   };
+}
+
+export function formatFileSize(bytes?: number): string | null {
+  if (!bytes || bytes <= 0) return null;
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 100) return `${mb.toFixed(0)} MB`;
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  const kb = bytes / 1024;
+  return `${kb.toFixed(0)} KB`;
 }
 
 export const GITHUB_REPO = "Ke1Tran666/cleandesk";
@@ -40,22 +54,26 @@ function matchAssets(assets: ReleaseAsset[]): ReleaseInfo["assets"] {
   const result: ReleaseInfo["assets"] = {};
   for (const asset of assets) {
     const lower = asset.name.toLowerCase();
+    const matched: MatchedAsset = {
+      url: asset.browser_download_url,
+      size: asset.size,
+    };
     if (lower.endsWith(".exe") && !result.winExe) {
-      result.winExe = asset.browser_download_url;
+      result.winExe = matched;
     } else if (lower.endsWith(".msi") && !result.winMsi) {
-      result.winMsi = asset.browser_download_url;
+      result.winMsi = matched;
     } else if (lower.endsWith(".dmg")) {
       if (lower.includes("aarch64") || lower.includes("arm64")) {
-        result.macArm = asset.browser_download_url;
+        result.macArm = matched;
       } else {
-        result.macIntel = asset.browser_download_url;
+        result.macIntel = matched;
       }
     } else if (lower.endsWith(".deb") && !result.linuxDeb) {
-      result.linuxDeb = asset.browser_download_url;
+      result.linuxDeb = matched;
     } else if (lower.endsWith(".rpm") && !result.linuxRpm) {
-      result.linuxRpm = asset.browser_download_url;
+      result.linuxRpm = matched;
     } else if (lower.endsWith(".appimage") && !result.linuxAppImage) {
-      result.linuxAppImage = asset.browser_download_url;
+      result.linuxAppImage = matched;
     }
   }
   return result;
@@ -104,12 +122,14 @@ export function useLatestRelease() {
     };
   }, []);
 
-  const primaryDownloadUrl =
+  const primaryAsset =
     os === "windows"
-      ? release.assets.winExe || release.releaseUrl
+      ? release.assets.winExe
       : os === "macos"
-        ? release.assets.macArm || release.assets.macIntel || release.releaseUrl
-        : release.assets.linuxDeb || release.assets.linuxAppImage || release.releaseUrl;
+        ? release.assets.macArm || release.assets.macIntel
+        : release.assets.linuxDeb || release.assets.linuxAppImage;
 
-  return { os, release, primaryDownloadUrl };
+  const primaryDownloadUrl = primaryAsset?.url || release.releaseUrl;
+
+  return { os, release, primaryDownloadUrl, primaryAsset };
 }

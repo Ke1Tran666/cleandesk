@@ -7,6 +7,7 @@ interface HeroSectionProps {
   os: DetectedOS;
   version: string;
   primaryDownloadUrl: string;
+  winInstallerSize: string | null;
 }
 
 export function HeroSection({
@@ -14,6 +15,7 @@ export function HeroSection({
   os,
   version,
   primaryDownloadUrl,
+  winInstallerSize,
 }: HeroSectionProps) {
   return (
     <section className="relative overflow-hidden pt-10 pb-14 sm:pt-20 sm:pb-28">
@@ -87,13 +89,13 @@ export function HeroSection({
 
         {/* Trust Metrics Strip */}
         <div className="mx-auto mt-10 grid max-w-4xl grid-cols-2 gap-2.5 sm:mt-12 sm:grid-cols-4 sm:gap-3">
-          {content.trustMetrics.map((metric) => (
+          {content.trustMetrics.map((metric, idx) => (
             <div
               key={metric.label}
               className="glass-card min-w-0 rounded-2xl px-3 py-3 text-center sm:px-4 sm:py-3.5"
             >
               <div className="font-mono text-sm font-bold text-fg-primary sm:text-lg">
-                {metric.value}
+                {idx === 0 && winInstallerSize ? winInstallerSize : metric.value}
               </div>
               <div className="mt-0.5 text-[11px] text-fg-muted sm:text-xs">{metric.label}</div>
             </div>

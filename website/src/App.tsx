@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CONTENT, type Lang } from "./data/content";
-import { useLatestRelease } from "./hooks/useLatestRelease";
+import { formatFileSize, useLatestRelease } from "./hooks/useLatestRelease";
 import { Navbar } from "./components/Navbar";
 import { HeroSection } from "./components/HeroSection";
 import { FeaturesShowcase } from "./components/FeaturesShowcase";
@@ -80,6 +80,7 @@ export default function App() {
           os={os}
           version={release.version}
           primaryDownloadUrl={primaryDownloadUrl}
+          winInstallerSize={formatFileSize(release.assets.winExe?.size)}
         />
         <FeaturesShowcase content={content.features} />
         <SafetySection content={content.safety} />

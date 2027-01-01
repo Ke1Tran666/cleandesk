@@ -11,7 +11,11 @@ import {
   Terminal,
 } from "lucide-react";
 import type { SiteContent } from "../data/content";
-import type { DetectedOS, ReleaseInfo } from "../hooks/useLatestRelease";
+import {
+  formatFileSize,
+  type DetectedOS,
+  type ReleaseInfo,
+} from "../hooks/useLatestRelease";
 
 interface DownloadSectionProps {
   content: SiteContent["download"];
@@ -34,22 +38,28 @@ export function DownloadSection({ content, os, release }: DownloadSectionProps) 
   const [notesOpen, setNotesOpen] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
 
-  const getUrls = (id: "windows" | "macos" | "linux") => {
+  const getCardAssets = (id: "windows" | "macos" | "linux") => {
     if (id === "windows") {
       return {
-        primary: release.assets.winExe || release.releaseUrl,
-        secondary: release.assets.winMsi || release.releaseUrl,
+        primaryUrl: release.assets.winExe?.url || release.releaseUrl,
+        primarySize: formatFileSize(release.assets.winExe?.size),
+        secondaryUrl: release.assets.winMsi?.url || release.releaseUrl,
+        secondarySize: formatFileSize(release.assets.winMsi?.size),
       };
     }
     if (id === "macos") {
       return {
-        primary: release.assets.macArm || release.releaseUrl,
-        secondary: release.assets.macIntel || release.releaseUrl,
+        primaryUrl: release.assets.macArm?.url || release.releaseUrl,
+        primarySize: formatFileSize(release.assets.macArm?.size),
+        secondaryUrl: release.assets.macIntel?.url || release.releaseUrl,
+        secondarySize: formatFileSize(release.assets.macIntel?.size),
       };
     }
     return {
-      primary: release.assets.linuxDeb || release.releaseUrl,
-      secondary: release.assets.linuxAppImage || release.releaseUrl,
+      primaryUrl: release.assets.linuxDeb?.url || release.releaseUrl,
+      primarySize: formatFileSize(release.assets.linuxDeb?.size),
+      secondaryUrl: release.assets.linuxAppImage?.url || release.releaseUrl,
+      secondarySize: formatFileSize(release.assets.linuxAppImage?.size),
     };
   };
 
@@ -82,7 +92,7 @@ export function DownloadSection({ content, os, release }: DownloadSectionProps) 
           {content.osCards.map((card) => {
             const Icon = OS_ICONS[card.id];
             const isDetected = card.id === os;
-            const urls = getUrls(card.id);
+            const cardAssets = getCardAssets(card.id);
 
             return (
               <div
@@ -116,7 +126,7 @@ export function DownloadSection({ content, os, release }: DownloadSectionProps) 
                   {/* Primary & Secondary Downloads */}
                   <div className="mt-5 space-y-2.5 sm:mt-6">
                     <a
-                      href={urls.primary}
+                      href={cardAssets.primaryUrl}
                       target="_blank"
                       rel="noreferrer"
                       className={`flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-xs font-semibold transition-all sm:px-4 sm:text-sm ${
@@ -134,12 +144,12 @@ export function DownloadSection({ content, os, release }: DownloadSectionProps) 
                           isDetected ? "text-white/85" : "text-fg-muted"
                         }`}
                       >
-                        {card.primarySize}
+                        {cardAssets.primarySize ?? card.primarySize}
                       </span>
                     </a>
 
                     <a
-                      href={urls.secondary}
+                      href={cardAssets.secondaryUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="flex w-full items-center justify-between gap-3 rounded-xl border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs font-medium text-fg-primary transition-colors hover:border-border-default hover:bg-surface-hover sm:px-4"
@@ -149,7 +159,7 @@ export function DownloadSection({ content, os, release }: DownloadSectionProps) 
                         <span className="break-words">{card.secondaryLabel}</span>
                       </span>
                       <span className="shrink-0 font-mono text-fg-muted">
-                        {card.secondarySize}
+                        {cardAssets.secondarySize ?? card.secondarySize}
                       </span>
                     </a>
                   </div>
