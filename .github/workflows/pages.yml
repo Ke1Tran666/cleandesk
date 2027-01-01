@@ -1,11 +1,8 @@
 name: Deploy Website to GitHub Pages
 
+# Website is deployed automatically via Vercel on push to main.
+# Keep this workflow available for manual GitHub Pages deploys when needed.
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "website/**"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -42,6 +39,8 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
